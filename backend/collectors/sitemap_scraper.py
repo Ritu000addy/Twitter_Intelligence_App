@@ -1,6 +1,9 @@
 import requests
+import time
 import xml.etree.ElementTree as ET
 from urllib.parse import urlparse
+
+from backend.collectors.static_scraper import save_scraped_website
 
 def extract_sitemap_urls(sitemap_url):
     headers = {
@@ -37,3 +40,25 @@ def extract_sitemap_urls(sitemap_url):
                 urls.append(element.text.strip())
 
     return list(dict.fromkeys(urls))
+
+
+def save_sitemap_pages(sitemap_url, topic, max_pages=20, delay_seconds=2):
+    urls = extract_sitemap_urls(sitemap_url)
+
+    saved_count = 0
+    processed_count = 0
+
+    for index, url in enumerate(urls[:max_pages]):
+        if index>0:
+            time.sleep(delay_seconds)
+        try:
+            saved_count += save_scraped_website(url, topic)
+            processed_count += 1
+        except Exception as error:
+            print(f"Failed to collect {url}: {error}")
+
+    return {
+        "discovered_urls": len(urls),
+        "processed_pages": processed_count,
+        "new_records_saved": saved_count
+    }

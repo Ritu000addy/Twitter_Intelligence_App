@@ -203,3 +203,26 @@ sources = [
 if sources:
     result = run_source_by_id(sources[0]["source_id"])
     print(result)
+
+
+print("\nTesting sitemap source execution:")
+
+inserted = add_source(
+    source_name="Django Sitemap",
+    source_url="https://www.djangoproject.com/sitemap.xml",
+    source_type="website",
+    collection_method="sitemap",
+    topic="Django Website Monitoring",
+    interval_minutes=60
+)
+
+print("Sitemap source registered:", inserted)
+
+sources = [
+    source for source in get_sources(active_only=True)
+    if source["source_url"] == "https://www.djangoproject.com/sitemap.xml"
+]
+
+if sources:
+    result = run_source_by_id(sources[-1]["source_id"])
+    print(result)

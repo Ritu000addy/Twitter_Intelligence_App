@@ -29,6 +29,8 @@ from backend.intelligence.report_generator import generate_pdf_report
 from backend.collect_data import collect_new_topic
 from backend.intelligence.claim_extractor import analyze_post
 from backend.intelligence.claim_grouping import group_claims
+from backend.collectors.scheduler import schedule_active_sources
+from backend.collectors.source_registry import run_active_sources
 
 
 st.set_page_config(
@@ -58,8 +60,21 @@ if not st.session_state.authenticated:
 
     st.stop()
 
+    if not st.session_state.get("scheduler_started", False):
+        schedule_active_sources()
+        st.session_state.scheduler_started = True
+
 st.title("Twitter Intelligence Dashboard")
 st.caption("Cross-language social media claim monitoring")
+
+st.subheader("Website Monitoring")
+
+if st.button("Run All Active Sources Now"):
+    with st.spinner("Collecting data from registered sources..."):
+        results = run_active_sources()
+
+    st.write("Collection results:")
+    st.json(results)
 
 st.divider()
 st.subheader("Collect a New Topic")

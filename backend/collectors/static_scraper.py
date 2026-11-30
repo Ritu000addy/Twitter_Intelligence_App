@@ -25,8 +25,31 @@ def scrape_website(url):
     soup = BeautifulSoup(response.text, "html.parser")
 
     # Remove unnecessary elements
-    for element in soup(["script", "style", "nav", "footer", "header"]):
+    for element in soup([
+    "script", "style", "nav", "footer", "header",
+    "aside", "form"
+    ]):
         element.decompose()
+
+    for element in soup.find_all(
+        class_=lambda value: value and any(
+            word in str(value).lower()
+            for word in ["donat", "cookie", "banner", "advert"]
+        )
+    ):
+        element.decompose()
+
+
+    for link in soup.find_all(
+        "a",
+        href=lambda href: href and "/fundraising/" in href
+    ):
+        parent_li = link.find_parent("li")
+        if parent_li:
+            parent_li.decompose()
+        else:
+            link.decompose()
+    
 
     title = soup.title.get_text(strip=True) if soup.title else ""
 

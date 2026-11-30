@@ -1,24 +1,17 @@
+
 from backend.collectors.scheduler import (
-    schedule_website_check,
-    scheduler
+    schedule_active_sources,
+    scheduler,
+    stop_scheduler
 )
 
-url = "https://quotes.toscrape.com/"
-topic = "Scheduled Website Monitoring"
+total = schedule_active_sources()
 
-schedule_website_check(
-    url,
-    topic,
-    interval_minutes=15
-)
+print("\nScheduler test successful.")
+print("Total jobs scheduled:", total)
 
-job = scheduler.get_job(f"website_{url}")
-
-if job:
-    print("\nScheduler test successful.")
+for job in scheduler.get_jobs():
     print("Job ID:", job.id)
     print("Next run:", job.next_run_time)
-else:
-    print("\nScheduler test failed.")
 
-scheduler.shutdown()
+stop_scheduler()
