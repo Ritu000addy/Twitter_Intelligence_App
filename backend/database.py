@@ -247,6 +247,24 @@ def initialize_source_registry_table():
             ADD COLUMN selector TEXT
         """)
 
+    if "last_status" not in columns:
+        cursor.execute("""
+            ALTER TABLE source_registry
+            ADD COLUMN last_status TEXT
+        """)
+
+    if "last_error" not in columns:
+        cursor.execute("""
+            ALTER TABLE source_registry
+            ADD COLUMN last_error TEXT
+        """)
+
+    if "last_attempt_at" not in columns:
+        cursor.execute("""
+            ALTER TABLE source_registry
+            ADD COLUMN last_attempt_at TIMESTAMP
+        """)
+
     conn.commit()
     conn.close()
 
@@ -265,6 +283,26 @@ def update_source_last_collected(source_id):
         SET last_collected_at = CURRENT_TIMESTAMP
         WHERE source_id = ?
     """, (source_id,))
+
+    conn.commit()
+    conn.close()
+
+
+def update_source_collection_status(source_id, status, error=None):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        UPDATE source_registry
+        SET last_attempt_at = CURRENT_TIMESTAMP,
+            last_status = ?,
+            last_error = ?,
+            last_collected_at = CASE
+                WHEN ? = 'SUCCESS' THEN CURRENT_TIMESTAMP
+                ELSE last_collected_at
+            END
+        WHERE source_id = ?
+    """, (status, error, status, source_id))
 
     conn.commit()
     conn.close()

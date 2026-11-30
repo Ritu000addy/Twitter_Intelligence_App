@@ -2,6 +2,7 @@ from backend.database import (
     get_connection,
     initialize_source_registry_table,
     update_source_last_collected,
+    update_source_collection_status,
 )
 from urllib.parse import urlparse
 
@@ -194,13 +195,28 @@ def run_source_by_id(source_id):
     if source is None:
         raise ValueError("Source not found or inactive.")
 
-    result = run_source(source)
+    try:
+        result = run_source(source)
 
-    update_source_last_collected(source_id)
+        update_source_collection_status(source_id, "SUCCESS")
 
-    return {
-        "source_id": source_id,
-        "source_name": source["source_name"],
-        "status": "SUCCESS",
-        "result": result
-    }
+        return {
+            "source_id": source_id,
+            "source_name": source["source_name"],
+            "status": "SUCCESS",
+            "result": result
+        }
+    
+    except Exception as e:
+        update_source_collection_status(
+            source_id,
+            "FAILED",
+            str(e)
+        )
+
+        return {
+            "source_id": source_id,
+            "source_name": source["source_name"],
+            "status": "FAILED",
+            "error": str(e)
+        }

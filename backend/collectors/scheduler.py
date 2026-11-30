@@ -1,10 +1,11 @@
-
+import logging
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from backend.collectors.source_registry import (
     get_sources,
     run_source_by_id
 )
+logging.basicConfig(level=logging.INFO)
 
 scheduler = BackgroundScheduler()
 

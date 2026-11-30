@@ -30,6 +30,7 @@ from backend.intelligence.claim_extractor import analyze_post
 from backend.intelligence.claim_grouping import group_claims
 from backend.collectors.scheduler import schedule_active_sources, schedule_source_check
 from backend.collectors.source_registry import run_active_sources, add_source, get_sources
+from backend.collectors.source_detector import detect_source_method
 
 
 st.set_page_config(
@@ -59,9 +60,9 @@ if not st.session_state.authenticated:
 
     st.stop()
 
-    if not st.session_state.get("scheduler_started", False):
-        schedule_active_sources()
-        st.session_state.scheduler_started = True
+if not st.session_state.get("scheduler_started", False):
+    schedule_active_sources()
+    st.session_state.scheduler_started = True
 
 st.title("Twitter Intelligence Dashboard")
 st.caption("Cross-language social media claim monitoring")
@@ -83,66 +84,73 @@ with st.form("register_source_form"):
     source_name = st.text_input("Source Name")
     source_url = st.text_input("Source URL")
 
-    source_type = st.selectbox(
-        "Source Type",
-        ["website", "feed", "sitemap", "pdf"]
-    )
-
-    collection_method = st.selectbox(
-        "Collection Method",
-        [
-            "static",
-            "dynamic",
-            "feed",
-            "sitemap",
-            "pdf",
-            "dom",
-            "infinite_scroll",
-            "pagination"
-        ]
-    )
-
     topic = st.text_input("Topic")
+
     interval = st.number_input(
         "Collection Interval (minutes)",
         min_value=5,
         value=30
     )
 
-    selector = None
-    if collection_method == "dom":
-        selector = st.text_input("CSS Selector")
-
-    submitted = st.form_submit_button("Register Source")
+    submitted = st.form_submit_button("Detect and Register Source")
 
     if submitted:
         try:
-            result = add_source(
-                source_name=source_name,
-                source_url=source_url,
-                source_type=source_type,
-                collection_method=collection_method,
-                topic=topic or None,
-                interval_minutes=int(interval),
-                selector=selector
-            )
-
-            if result:
-                source = next(
-                    (
-                        item for item in get_sources(active_only=True)
-                        if item["source_url"] == source_url
-                        and item["collection_method"] == collection_method
-                    ),
-                    None
-                )
-
-                if source:
-                    schedule_source_check(source)
-
-                st.success("Source registered and scheduled successfully.")
+            if not source_name.strip() or not source_url.strip():
+                st.error("Please enter both Source Name and Source URL.")
             else:
-                st.warning("This source is already registered.")
+                detection = detect_source_method(source_url.strip())
+
+                collection_method = detection.get("method")
+
+                if not collection_method:
+                    st.error(
+                        f"Source detection failed: {detection.get('reason')}"
+                    )
+                else:
+                    source_type = {
+                        "feed": "feed",
+                        "sitemap": "sitemap",
+                        "pdf": "pdf"
+                    }.get(collection_method, "website")
+
+                    detected_url = detection.get(
+                        "feed_url",
+                        source_url.strip()
+                    )
+
+                    st.info(
+                        f"Detected method: {collection_method} | "
+                        f"Confidence: {detection.get('confidence')} | "
+                        f"Reason: {detection.get('reason')}"
+                    )
+                        
+                    result = add_source(
+                        source_name=source_name.strip(),
+                        source_url=source_url,
+                        source_type=source_type,
+                        collection_method=collection_method,
+                        topic=topic or None,
+                        interval_minutes=int(interval),
+                        selector=None
+                    )
+
+                    if result:
+                        source = next(
+                            (
+                                item for item in get_sources(active_only=True)
+                                if item["source_url"] == detected_url
+                                and item["collection_method"] == collection_method
+                            ),
+                            None
+                        )
+
+                        if source:
+                            schedule_source_check(source)
+
+                        st.success("Source detected, registered and scheduled successfully.")
+                    else:
+                        st.warning("This source is already registered.")
 
         except Exception as e:
             st.error(f"Registration failed: {e}")
@@ -166,6 +174,9 @@ if sources:
                 "collection_method",
                 "interval_minutes",
                 "is_active",
+                "last_status",
+                "last_error",
+                "last_attempt_at",
                 "last_collected_at"
             ]
         ],
