@@ -1,0 +1,78 @@
+from playwright.sync_api import sync_playwright
+from datetime import datetime, timezone
+import hashlib
+
+from backend.database import save_post
+from backend.collectors.change_detector import detect_content_change
+
+def monitor_dom_element(url, selector):
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page()
+
+        page.goto(
+            url,
+            wait_until="domcontentloaded",
+            timeout=30000
+        )
+
+        page.wait_for_timeout(2000)
+
+        elements = page.locator(selector)
+
+        content = []
+
+        for i in range(elements.count()):
+            text = elements.nth(i).inner_text()
+            content.append(text.strip())
+
+        browser.close()
+
+    combined_text = "\n".join(content)
+
+    content_hash = hashlib.sha256(
+        combined_text.encode("utf-8")
+    ).hexdigest()
+
+    return {
+        "source_url": url,
+        "selector": selector,
+        "content": combined_text,
+        "content_hash": content_hash,
+        "collected_at": datetime.now(timezone.utc).isoformat()
+    }
+
+
+def save_dom_monitor(url, selector, topic):
+    result = monitor_dom_element(url, selector)
+
+    # Track each CSS selector independently
+    monitor_key = f"{url}#dom-selector={selector}"
+
+    change = detect_content_change(
+        monitor_key,
+        result["content"]
+    )
+
+    if change["status"] == "UNCHANGED":
+        print("DOM content unchanged. Skipping storage.")
+        return 0
+
+    post_id = hashlib.sha256(
+        (monitor_key + result["content_hash"]).encode("utf-8")
+    ).hexdigest()
+
+    post = {
+        "post_id": post_id,
+        "topic": topic,
+        "text": result["content"],
+        "author": None,
+        "date": result["collected_at"],
+        "url": monitor_key,
+        "likes": 0,
+        "reposts": 0,
+        "replies": 0,
+        "language": None
+    }
+
+    return save_post(post)

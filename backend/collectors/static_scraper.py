@@ -1,0 +1,85 @@
+
+import requests
+from bs4 import BeautifulSoup
+from urllib.parse import urljoin, urlparse
+from datetime import datetime, timezone
+import hashlib
+
+from backend.database import save_post
+from backend.collectors.change_detector import detect_content_change
+
+HEADERS = {
+    "User-Agent": "PublicWebMonitor/1.0 (research data collection)"
+}
+
+
+def scrape_website(url):
+    response = requests.get(
+        url,
+        headers=HEADERS,
+        timeout=20
+    )
+
+    response.raise_for_status()
+
+    soup = BeautifulSoup(response.text, "html.parser")
+
+    # Remove unnecessary elements
+    for element in soup(["script", "style", "nav", "footer", "header"]):
+        element.decompose()
+
+    title = soup.title.get_text(strip=True) if soup.title else ""
+
+    text = soup.get_text(separator=" ", strip=True)
+    text = " ".join(text.split())
+
+    text = text.replace("Last updated", "")
+
+    links = []
+
+    for tag in soup.find_all("a", href=True):
+        link = urljoin(url, tag["href"])
+
+        if urlparse(link).scheme in ("http", "https"):
+            links.append(link)
+
+    content_hash = hashlib.sha256(
+        text.encode("utf-8")
+    ).hexdigest()
+
+    return {
+        "source_url": url,
+        "title": title,
+        "text": text,
+        "links": list(set(links)),
+        "content_hash": content_hash,
+        "collected_at": datetime.now(timezone.utc).isoformat()
+    }
+
+
+def save_scraped_website(url, topic):
+    result = scrape_website(url)
+    change = detect_content_change(url, result["text"])
+
+    if change["status"] == "UNCHANGED":
+        print("Website content unchanged. Skipping storage.")
+        return 0
+
+    post_id = hashlib.sha256(
+        (url + result["content_hash"]).encode("utf-8")
+    ).hexdigest()
+
+    post = {
+        "post_id": post_id,
+        "topic": topic,
+        "text": result["text"],
+        "author": None,
+        "date": result["collected_at"],
+        "url": url,
+        "likes": 0,
+        "reposts": 0,
+        "replies": 0,
+        "language": None
+    }
+
+    return save_post(post)

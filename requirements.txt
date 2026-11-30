@@ -10,3 +10,11 @@ reportlab
 matplotlib
 plotly
 fpdf
+beautifulsoup4
+playwright
+feedparser
+apscheduler
+pypdf
+pytesseract
+pdf2image
+pillow

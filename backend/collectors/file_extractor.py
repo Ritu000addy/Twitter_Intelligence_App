@@ -1,0 +1,102 @@
+import requests
+from io import BytesIO
+from pypdf import PdfReader
+from datetime import datetime, timezone
+import hashlib
+
+from backend.database import save_post
+from backend.collectors.change_detector import detect_content_change
+
+import pytesseract
+from pdf2image import convert_from_bytes
+
+pytesseract.pytesseract.tesseract_cmd = (
+    r"D:\AI_Tools\Tesseract\tesseract.exe"
+)
+
+def extract_pdf_text(pdf_url):
+    headers = {
+        "User-Agent": "PublicWebMonitor/1.0 (research data collection)"
+    }
+
+    response = requests.get(
+        pdf_url,
+        headers=headers,
+        timeout=30
+    )
+
+    response.raise_for_status()
+
+    # Verify that the downloaded file is a PDF
+    if not response.content.startswith(b"%PDF"):
+        raise ValueError("The URL did not return a valid PDF file.")
+
+    reader = PdfReader(BytesIO(response.content))
+
+    extracted_pages = []
+
+    for page_number, page in enumerate(reader.pages, start=1):
+        page_text = page.extract_text() or ""
+
+        if not page_text.strip():
+            images = convert_from_bytes(
+                response.content,
+                first_page=page_number,
+                last_page=page_number,
+                poppler_path=r"C:\Users\Rituparna Addy\miniconda3\Library\bin"
+            )
+
+            if images:
+                page_text = pytesseract.image_to_string(images[0])
+
+        if page_text.strip():
+            extracted_pages.append(
+                f"Page {page_number}\n{page_text}"
+            )
+
+    full_text = "\n\n".join(extracted_pages)
+
+    content_hash = hashlib.sha256(
+        full_text.encode("utf-8")
+    ).hexdigest()
+
+    return {
+        "source_url": pdf_url,
+        "total_pages": len(reader.pages),
+        "text": full_text,
+        "content_hash": content_hash,
+        "collected_at": datetime.now(timezone.utc).isoformat()
+    }
+
+
+def save_pdf_document(pdf_url, topic):
+    result = extract_pdf_text(pdf_url)
+
+    if not result["text"].strip():
+        print("No extractable text found in PDF.")
+        return 0
+
+    change = detect_content_change(pdf_url, result["text"])
+
+    if change["status"] == "UNCHANGED":
+        print("PDF content unchanged. Skipping storage.")
+        return 0
+
+    post_id = hashlib.sha256(
+        (pdf_url + result["content_hash"]).encode("utf-8")
+    ).hexdigest()
+
+    post = {
+        "post_id": post_id,
+        "topic": topic,
+        "text": result["text"],
+        "author": None,
+        "date": result["collected_at"],
+        "url": pdf_url,
+        "likes": 0,
+        "reposts": 0,
+        "replies": 0,
+        "language": None
+    }
+
+    return save_post(post)

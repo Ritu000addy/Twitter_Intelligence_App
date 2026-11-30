@@ -217,6 +217,54 @@ def get_group_posts(group_id):
     return results
 
 
+def initialize_source_registry_table():
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS source_registry (
+            source_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_name TEXT NOT NULL,
+            source_url TEXT NOT NULL,
+            source_type TEXT NOT NULL,
+            collection_method TEXT NOT NULL,
+            topic TEXT,
+            interval_minutes INTEGER DEFAULT 60,
+            is_active INTEGER DEFAULT 1,
+            last_collected_at TIMESTAMP,
+            selector TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(source_url, collection_method)
+        )
+    """)
+
+    cursor.execute("PRAGMA table_info(source_registry)")
+    columns = [column[1] for column in cursor.fetchall()]
+
+    if "selector" not in columns:
+        cursor.execute("""
+            ALTER TABLE source_registry
+            ADD COLUMN selector TEXT
+        """)
+
+    conn.commit()
+    conn.close()
+
+
 if __name__ == "__main__":
     initialize_database()
     print("Database initialized successfully!")
+
+
+def update_source_last_collected(source_id):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        UPDATE source_registry
+        SET last_collected_at = CURRENT_TIMESTAMP
+        WHERE source_id = ?
+    """, (source_id,))
+
+    conn.commit()
+    conn.close()
