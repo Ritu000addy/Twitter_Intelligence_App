@@ -8,7 +8,17 @@ wheels/
 
 # Virtual environments
 .venv
-.env
+
+# Local configuration
+.env.*
 
 *.db-journal
 *.pyc
+
+# Streamlit credentials
+.streamlit/secrets.toml
+
+# Local databases and collected data
+*.db
+*.sqlite
+*.sqlite3

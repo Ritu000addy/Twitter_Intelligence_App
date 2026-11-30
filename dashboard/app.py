@@ -26,11 +26,10 @@ from backend.database import DB_NAME, get_posts
 from backend.intelligence.duplicate_detector import detect_group_duplicates
 from backend.intelligence.report_generator import generate_pdf_report
 
-from backend.collect_data import collect_new_topic
 from backend.intelligence.claim_extractor import analyze_post
 from backend.intelligence.claim_grouping import group_claims
-from backend.collectors.scheduler import schedule_active_sources
-from backend.collectors.source_registry import run_active_sources
+from backend.collectors.scheduler import schedule_active_sources, schedule_source_check
+from backend.collectors.source_registry import run_active_sources, add_source, get_sources
 
 
 st.set_page_config(
@@ -76,65 +75,138 @@ if st.button("Run All Active Sources Now"):
     st.write("Collection results:")
     st.json(results)
 
-st.divider()
-st.subheader("Collect a New Topic")
 
-with st.form("collect_topic_form"):
-    new_topic = st.text_input(
-        "Topic Name",
-        placeholder="e.g. Electric Vehicles"
+
+st.subheader("Register a New Source")
+
+with st.form("register_source_form"):
+    source_name = st.text_input("Source Name")
+    source_url = st.text_input("Source URL")
+
+    source_type = st.selectbox(
+        "Source Type",
+        ["website", "feed", "sitemap", "pdf"]
     )
 
-    search_query = st.text_area(
-        "X Search Query",
-        placeholder="Enter keywords or an X search query"
+    collection_method = st.selectbox(
+        "Collection Method",
+        [
+            "static",
+            "dynamic",
+            "feed",
+            "sitemap",
+            "pdf",
+            "dom",
+            "infinite_scroll",
+            "pagination"
+        ]
     )
 
-    max_posts = st.number_input(
-        "Maximum Posts",
-        min_value=10,
-        max_value=100,
-        value=100,
-        step=10
+    topic = st.text_input("Topic")
+    interval = st.number_input(
+        "Collection Interval (minutes)",
+        min_value=5,
+        value=30
     )
 
-    collect_submitted = st.form_submit_button("Collect Posts")
+    selector = None
+    if collection_method == "dom":
+        selector = st.text_input("CSS Selector")
 
-if collect_submitted:
-    if not new_topic.strip() or not search_query.strip():
-        st.error("Please enter both a topic name and search query.")
-    else:
+    submitted = st.form_submit_button("Register Source")
+
+    if submitted:
         try:
-            with st.spinner("Collecting posts from X..."):
-                results = collect_new_topic(
-                    new_topic,
-                    [search_query],
-                    int(max_posts)
+            result = add_source(
+                source_name=source_name,
+                source_url=source_url,
+                source_type=source_type,
+                collection_method=collection_method,
+                topic=topic or None,
+                interval_minutes=int(interval),
+                selector=selector
+            )
+
+            if result:
+                source = next(
+                    (
+                        item for item in get_sources(active_only=True)
+                        if item["source_url"] == source_url
+                        and item["collection_method"] == collection_method
+                    ),
+                    None
                 )
 
-            for result in results:
-                st.success(
-                    f"Collection completed: {result['saved']} new posts saved. "
-                    f"Total posts for this topic: {result['total']}."
-                )
+                if source:
+                    schedule_source_check(source)
 
-            st.rerun()
+                st.success("Source registered and scheduled successfully.")
+            else:
+                st.warning("This source is already registered.")
 
         except Exception as e:
-            st.error(f"Collection failed: {e}")
+            st.error(f"Registration failed: {e}")
+
 
 st.divider()
+
+st.subheader("Registered Sources")
+
+sources = get_sources()
+
+if sources:
+    source_df = pd.DataFrame(sources)
+
+    st.dataframe(
+        source_df[
+            [
+                "source_id",
+                "source_name",
+                "source_url",
+                "collection_method",
+                "interval_minutes",
+                "is_active",
+                "last_collected_at"
+            ]
+        ],
+        use_container_width=True,
+        hide_index=True
+    )
+else:
+    st.info("No sources registered yet.")
 
 st.subheader("Analyze New Posts")
 
 if st.button("Run Claim Analysis"):
     try:
         new_posts = get_posts()
+        from backend.database import get_cached_analysis
+        import hashlib
+
+        posts_to_analyze = []
+
+        for post in new_posts:
+            text_hash = hashlib.sha256(
+                post["text"].encode("utf-8")
+            ).hexdigest()
+
+            cached = get_cached_analysis(
+                post["post_id"],
+                text_hash
+            )
+
+            if not cached:
+                posts_to_analyze.append(post)
+
+            posts_to_analyze = posts_to_analyze[:10]
 
         analyzed_count = 0
 
+        if not posts_to_analyze:
+            st.info("All posts already have cached analysis.")
+
         with st.spinner("Analyzing posts with Gemini..."):
-            for post in new_posts:
+            for post in posts_to_analyze:
                 time.sleep(5)
                 result = analyze_post(
                     post["text"],
