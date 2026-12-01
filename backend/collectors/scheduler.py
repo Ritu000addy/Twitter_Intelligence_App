@@ -5,6 +5,9 @@ from backend.collectors.source_registry import (
     get_sources,
     run_source_by_id
 )
+
+from backend.ai_pipeline import process_pending_posts
+
 logging.basicConfig(level=logging.INFO)
 
 scheduler = BackgroundScheduler()
@@ -36,13 +39,38 @@ def schedule_source_check(source):
     )
 
 
+def schedule_ai_analysis():
+
+    job_id = "automatic_ai_analysis"
+
+    if scheduler.get_job(job_id):
+        scheduler.remove_job(job_id)
+
+    scheduler.add_job(
+        process_pending_posts,
+        trigger="interval",
+        minutes=5,
+        kwargs={
+            "batch_size": 10,
+            "delay_seconds": 5
+        },
+        id=job_id,
+        max_instances=1,
+        coalesce=True
+    )
+
+    logging.info("Automatic AI analysis scheduled every 5 minutes.")
+
+
 def schedule_active_sources():
     sources = get_sources(active_only=True)
 
     for source in sources:
         schedule_source_check(source)
 
-    if sources and not scheduler.running:
+    schedule_ai_analysis()
+
+    if not scheduler.running:
         scheduler.start()
 
     print(f"Total scheduled sources: {len(sources)}")
