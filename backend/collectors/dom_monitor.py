@@ -1,3 +1,4 @@
+import time
 from playwright.sync_api import sync_playwright
 from datetime import datetime, timezone
 import hashlib
@@ -10,11 +11,25 @@ def monitor_dom_element(url, selector):
         browser = p.chromium.launch(headless=True)
         page = browser.new_page()
 
-        page.goto(
-            url,
-            wait_until="domcontentloaded",
-            timeout=30000
-        )
+        for attempt in range(3):
+            try:
+                page.goto(
+                    url,
+                    wait_until="domcontentloaded",
+                    timeout=30000
+                )
+                break
+
+            except Exception:
+                if attempt == 2:
+                    raise
+
+                wait_seconds = 2 ** (attempt + 1)
+                print(
+                    f"Browser navigation failed. "
+                    f"Retrying in {wait_seconds} seconds..."
+                )
+                time.sleep(wait_seconds)
 
         page.wait_for_timeout(2000)
 

@@ -31,10 +31,59 @@ def initialize_database():
         )
     """)
 
+    initialize_ai_settings_table()
+
     conn.commit()
     conn.close()
+    
     initialize_analysis_table()
     initialize_claim_tables()
+
+
+def initialize_ai_settings_table():
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS ai_settings (
+            setting_key TEXT PRIMARY KEY,
+            setting_value TEXT
+        )
+    """)
+
+    conn.commit()
+    conn.close()
+
+
+def save_ai_setting(key, value):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        INSERT INTO ai_settings (setting_key, setting_value)
+        VALUES (?, ?)
+        ON CONFLICT(setting_key)
+        DO UPDATE SET setting_value = excluded.setting_value
+    """, (key, value))
+
+    conn.commit()
+    conn.close()
+
+
+def get_ai_setting(key):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        SELECT setting_value
+        FROM ai_settings
+        WHERE setting_key = ?
+    """, (key,))
+
+    row = cursor.fetchone()
+    conn.close()
+
+    return row[0] if row else None
 
 
 def save_post(post):

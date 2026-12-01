@@ -7,6 +7,7 @@ import hashlib
 
 from backend.database import save_post
 from backend.collectors.change_detector import detect_content_change
+from backend.collectors.http_utils import fetch_with_retry
 
 HEADERS = {
     "User-Agent": "PublicWebMonitor/1.0 (research data collection)"
@@ -14,13 +15,11 @@ HEADERS = {
 
 
 def scrape_website(url):
-    response = requests.get(
+    response = fetch_with_retry(
         url,
         headers=HEADERS,
         timeout=20
     )
-
-    response.raise_for_status()
 
     soup = BeautifulSoup(response.text, "html.parser")
 

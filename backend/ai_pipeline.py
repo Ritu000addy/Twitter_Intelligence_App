@@ -1,12 +1,44 @@
 import hashlib
 import time
 
-from backend.database import get_posts, get_cached_analysis
+import logging
+import re
+
+from datetime import datetime, timedelta
+
+from backend.database import get_posts, get_cached_analysis, save_ai_setting, get_ai_setting
 from backend.intelligence.claim_extractor import analyze_post
 from backend.intelligence.claim_grouping import group_claims
 
 
+logger = logging.getLogger(__name__)
+
+AI_PAUSED_UNTIL = None
+
 def process_pending_posts(batch_size=10, delay_seconds=5):
+
+    global AI_PAUSED_UNTIL
+
+    saved_pause = get_ai_setting("gemini_paused_until")
+
+    if saved_pause:
+        try:
+            AI_PAUSED_UNTIL = datetime.fromisoformat(saved_pause)
+        except ValueError:
+            AI_PAUSED_UNTIL = None
+            save_ai_setting("gemini_paused_until", "")
+
+    if AI_PAUSED_UNTIL and datetime.now() < AI_PAUSED_UNTIL:
+        return {
+            "status": "QUOTA_PAUSED",
+            "retry_at": AI_PAUSED_UNTIL.isoformat(),
+            "analyzed": 0,
+            "failed": 0
+        }
+
+    if AI_PAUSED_UNTIL:
+        AI_PAUSED_UNTIL = None
+        save_ai_setting("gemini_paused_until", "")
 
     posts = get_posts()
     posts_to_analyze = []
@@ -54,19 +86,52 @@ def process_pending_posts(batch_size=10, delay_seconds=5):
                 failed_count += 1
 
         except Exception as e:
+            error_text = str(e)
+
+            if "429" in error_text or "RESOURCE_EXHAUSTED" in error_text:
+                match = re.search(r"retryDelay['\"]?\s*:\s*['\"]?(\d+)s", error_text)
+
+                retry_seconds = (
+                    int(match.group(1)) if match else 3600
+                )
+
+                AI_PAUSED_UNTIL = (
+                    datetime.now() + timedelta(seconds=retry_seconds)
+                )
+
+                save_ai_setting(
+                    "gemini_paused_until",
+                    AI_PAUSED_UNTIL.isoformat()
+                )
+
+                logger.warning(
+                    "Gemini quota exhausted. AI paused until %s",
+                    AI_PAUSED_UNTIL
+                )
+
+                failed_count += 1
+                break
+
             failed_count += 1
-            print(
-                f"Analysis failed for {post['post_id']}: {e}"
+            logger.exception(
+                "Analysis failed for %s",
+                post["post_id"]
             )
 
     if analyzed_count > 0:
         try:
             group_claims()
-        except Exception as e:
-            print(f"Claim grouping failed: {e}")
+        except Exception:
+            logger.exception("Claim grouping failed")
 
     return {
-        "status": "COMPLETED",
+        "status": (
+            "QUOTA_PAUSED" if AI_PAUSED_UNTIL else "COMPLETED"
+        ),
         "analyzed": analyzed_count,
-        "failed": failed_count
+        "failed": failed_count,
+        "retry_at": (
+            AI_PAUSED_UNTIL.isoformat()
+            if AI_PAUSED_UNTIL else None
+        )
     }

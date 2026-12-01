@@ -1,3 +1,5 @@
+import time
+
 from playwright.sync_api import sync_playwright
 from urllib.parse import urljoin, urlparse
 
@@ -12,7 +14,23 @@ def scrape_infinite_scroll(url, max_scrolls=5):
         browser = p.chromium.launch(headless=True)
         page = browser.new_page()
 
-        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        for attempt in range(3):
+            try:
+                page.goto(
+                    url,
+                    wait_until="domcontentloaded",
+                    timeout=30000
+                )
+                break
+
+            except Exception:
+                if attempt == 2:
+                    raise
+
+                wait_seconds = 2 ** (attempt + 1)
+                print(f"Browser navigation failed. Retrying in {wait_seconds} seconds...")
+                time.sleep(wait_seconds)
+
         page.wait_for_timeout(2000)
 
         previous_height = 0
@@ -132,11 +150,22 @@ def scrape_paginated_website(url, max_pages=5):
 
             visited_urls.append(current_url)
 
-            page.goto(
-                current_url,
-                wait_until="domcontentloaded",
-                timeout=30000
-            )
+            for attempt in range(3):
+                try:
+                    page.goto(
+                        current_url,
+                        wait_until="domcontentloaded",
+                        timeout=30000
+                    )
+                    break
+
+                except Exception:
+                    if attempt == 2:
+                        raise
+
+                    wait_seconds = 2 ** (attempt + 1)
+                    print(f"Browser navigation failed. Retrying in {wait_seconds} seconds...")
+                    time.sleep(wait_seconds)
 
             page.wait_for_timeout(1500)
 

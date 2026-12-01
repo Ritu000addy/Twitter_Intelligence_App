@@ -3,6 +3,9 @@ from bs4 import BeautifulSoup
 from urllib.parse import urljoin
 import xml.etree.ElementTree as ET
 
+from backend.collectors.http_utils import fetch_with_retry
+from backend.collectors.browser_detector import inspect_browser_behavior
+
 HEADERS = {
     "User-Agent": "PublicWebMonitor/1.0 (research data collection)"
 }
@@ -10,14 +13,11 @@ HEADERS = {
 
 def detect_source_method(url):
     try:
-        response = requests.get(
+        response = fetch_with_retry(
             url,
             headers=HEADERS,
             timeout=20,
-            allow_redirects=True
         )
-
-        response.raise_for_status()
 
         content_type = response.headers.get(
             "Content-Type", ""
@@ -71,6 +71,25 @@ def detect_source_method(url):
                     "feed_url": href
                 }
 
+        # Browser-based pagination and infinite-scroll detection
+        browser_result = inspect_browser_behavior(url)
+
+        if browser_result["has_infinite_scroll"]:
+            return {
+                "method": "infinite_scroll",
+                "confidence": "high",
+                "reason": "JavaScript-based infinite scrolling detected.",
+                "signals": browser_result["scroll_signals"]
+            }
+
+        if browser_result["has_pagination"]:
+            return {
+                "method": "pagination",
+                "confidence": "high",
+                "reason": "Next-page navigation detected.",
+                "signals": browser_result["pagination_signals"]
+            }
+
         # JavaScript-dependent website indicators
         html = content.decode(
             response.encoding or "utf-8",
@@ -106,6 +125,15 @@ def detect_source_method(url):
                 "method": "dynamic",
                 "confidence": "medium",
                 "reason": "JavaScript-dependent rendering indicators detected."
+            }
+
+        browser_result = inspect_browser_behavior(url)
+
+        if browser_result["has_dynamic_content"]:
+            return {
+                "method": "dynamic",
+                "confidence": "medium",
+                "reason": "Dynamic content detected through browser inspection."
             }
 
         return {

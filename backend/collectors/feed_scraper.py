@@ -3,8 +3,17 @@ import hashlib
 from datetime import datetime, timezone
 from backend.database import save_post
 
+from backend.collectors.http_utils import fetch_with_retry
+
 def scrape_feed(feed_url, topic):
-    feed = feedparser.parse(feed_url)
+    response = fetch_with_retry(
+        feed_url,
+        headers={
+            "User-Agent": "PublicWebMonitor/1.0 (research data collection)"
+        },
+        timeout=20
+    )
+    feed = feedparser.parse(response.content)
 
     collected_entries = []
 

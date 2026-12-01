@@ -6,6 +6,7 @@ import hashlib
 
 from backend.database import save_post
 from backend.collectors.change_detector import detect_content_change
+from backend.collectors.http_utils import fetch_with_retry
 
 import pytesseract
 from pdf2image import convert_from_bytes
@@ -19,13 +20,11 @@ def extract_pdf_text(pdf_url):
         "User-Agent": "PublicWebMonitor/1.0 (research data collection)"
     }
 
-    response = requests.get(
+    response = fetch_with_retry(
         pdf_url,
         headers=headers,
         timeout=30
     )
-
-    response.raise_for_status()
 
     # Verify that the downloaded file is a PDF
     if not response.content.startswith(b"%PDF"):
