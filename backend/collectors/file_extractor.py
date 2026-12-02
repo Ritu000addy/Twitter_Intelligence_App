@@ -71,24 +71,32 @@ def extract_pdf_text(pdf_url):
 def save_pdf_document(pdf_url, topic):
     result = extract_pdf_text(pdf_url)
 
-    if not result["text"].strip():
-        print("No extractable text found in PDF.")
-        return 0
+    text = result.get("text", "").strip()
 
-    change = detect_content_change(pdf_url, result["text"])
+    if not text:
+        return {
+            "status": "NO_CONTENT",
+            "message": "No extractable text found in PDF.",
+            "records_saved": 0
+        }
+
+    change = detect_content_change(pdf_url, text)
 
     if change["status"] == "UNCHANGED":
         print("PDF content unchanged. Skipping storage.")
-        return 0
+        return {
+            "status": "UNCHANGED",
+            "records_saved": 0
+        }
 
     post_id = hashlib.sha256(
-        (pdf_url + result["content_hash"]).encode("utf-8")
+        (pdf_url + change["content_hash"]).encode("utf-8")
     ).hexdigest()
 
     post = {
         "post_id": post_id,
         "topic": topic,
-        "text": result["text"],
+        "text": text,
         "author": None,
         "date": result["collected_at"],
         "url": pdf_url,
@@ -98,4 +106,10 @@ def save_pdf_document(pdf_url, topic):
         "language": None
     }
 
-    return save_post(post)
+    inserted = save_post(post)
+
+    return {
+        "status": "SUCCESS",
+        "records_saved": inserted,
+        "content_length": len(text)
+    }

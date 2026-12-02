@@ -61,26 +61,38 @@ def monitor_dom_element(url, selector):
 def save_dom_monitor(url, selector, topic):
     result = monitor_dom_element(url, selector)
 
+    content = result.get("content", "").strip()
+
+    if not content:
+        return {
+            "status": "NO_CONTENT",
+            "message": "No readable content found for the specified CSS selector.",
+            "records_saved": 0
+        }
+
     # Track each CSS selector independently
     monitor_key = f"{url}#dom-selector={selector}"
 
     change = detect_content_change(
         monitor_key,
-        result["content"]
+        content
     )
 
     if change["status"] == "UNCHANGED":
         print("DOM content unchanged. Skipping storage.")
-        return 0
+        return {
+            "status": "UNCHANGED",
+            "records_saved": 0
+        }
 
     post_id = hashlib.sha256(
-        (monitor_key + result["content_hash"]).encode("utf-8")
+        (monitor_key + change["content_hash"]).encode("utf-8")
     ).hexdigest()
 
     post = {
         "post_id": post_id,
         "topic": topic,
-        "text": result["content"],
+        "text": content,
         "author": None,
         "date": result["collected_at"],
         "url": monitor_key,
@@ -90,4 +102,10 @@ def save_dom_monitor(url, selector, topic):
         "language": None
     }
 
-    return save_post(post)
+    inserted = save_post(post)
+
+    return {
+        "status": "SUCCESS",
+        "records_saved": inserted,
+        "content_length": len(content)
+    }

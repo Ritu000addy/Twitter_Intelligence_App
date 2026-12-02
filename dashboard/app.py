@@ -166,20 +166,24 @@ if sources := get_sources():
 
     successful = sum(
         1 for source in sources
-        if source.get("last_status") == "SUCCESS"
+        if source.get("last_status", "").upper()
+        in ("SUCCESS", "UNCHANGED")
     )
 
     failed = sum(
         1 for source in sources
-        if source.get("last_status") == "FAILED"
+        if source.get("last_status", "").upper() == "FAILED"
     )
 
-    pending = total_sources - successful - failed
+    pending = sum(
+        1 for source in sources
+        if source.get("last_status") in (None, "", "PENDING")
+    )
 
     c1, c2, c3, c4 = st.columns(4)
 
     c1.metric("Total Sources", total_sources)
-    c2.metric("Successful", successful)
+    c2.metric("Successful / Unchanged", successful)
     c3.metric("Failed", failed)
     c4.metric("Pending / Not Run", pending)
 
