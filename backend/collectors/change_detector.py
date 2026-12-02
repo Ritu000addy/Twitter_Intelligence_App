@@ -2,6 +2,9 @@ import hashlib
 from backend.database import get_connection
 
 def detect_content_change(url, new_text):
+    if not new_text or not new_text.strip():
+        raise ValueError("Empty website content cannot be processed.")
+        
     normalized_text = " ".join(new_text.split())
 
     new_hash = hashlib.sha256(

@@ -208,12 +208,31 @@ def run_source_by_id(source_id):
     try:
         result = run_source(source)
 
-        update_source_collection_status(source_id, "SUCCESS")
+        if isinstance(result, dict) and result.get("status") == "NO_CONTENT":
+            status = "FAILED"
+            error = result.get(
+                "message",
+                "No readable content extracted."
+            )
+            update_source_collection_status(
+                source_id, status, error
+            )
+
+            return {
+                "source_id": source_id,
+                "source_name": source["source_name"],
+                "status": status,
+                "error": error,
+                "result": result
+            }
+
+        status = "SUCCESS"
+        update_source_collection_status(source_id, status)
 
         return {
             "source_id": source_id,
             "source_name": source["source_name"],
-            "status": "SUCCESS",
+            "status": status,
             "result": result
         }
     

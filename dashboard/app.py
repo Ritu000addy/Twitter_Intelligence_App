@@ -30,12 +30,12 @@ from backend.intelligence.report_generator import generate_pdf_report
 from backend.intelligence.claim_extractor import analyze_post
 from backend.intelligence.claim_grouping import group_claims
 from backend.collectors.scheduler import schedule_active_sources, schedule_source_check
-from backend.collectors.source_registry import run_active_sources, add_source, get_sources, set_source_status, delete_source
+from backend.collectors.source_registry import run_active_sources, add_source, get_sources, set_source_status, delete_source, run_source_by_id
 from backend.collectors.source_detector import detect_source_method
 
 
 st.set_page_config(
-    page_title="Twitter Intelligence",
+    page_title="Web Intelligence Dashboard",
     page_icon="🔎",
     layout="wide"
 )
@@ -44,7 +44,7 @@ if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 
 if not st.session_state.authenticated:
-    st.title("Twitter Intelligence - Login")
+    st.title("Web Intelligence Dashboard - Login")
 
     username = st.text_input("Username")
     password = st.text_input("Password", type="password")
@@ -65,7 +65,7 @@ if not st.session_state.get("scheduler_started", False):
     schedule_active_sources()
     st.session_state.scheduler_started = True
 
-st.title("Twitter Intelligence Dashboard")
+st.title("Web Intelligence Dashboard")
 st_autorefresh(interval=60000, key="dashboard_refresh")
 st.caption("Cross-language social media claim monitoring")
 
@@ -209,6 +209,37 @@ if sources:
         hide_index=True
     )
 
+    active_sources = [
+        s for s in sources if s["is_active"]
+    ]
+
+    if active_sources:
+        selected_source = st.selectbox(
+            "Select source to run immediately",
+            active_sources,
+            format_func=lambda s: f'{s["source_id"]} - {s["source_name"]}',
+            key="run_source_select"
+        )
+
+        if st.button("Run Now", type="primary"):
+            with st.spinner("Collecting data..."):
+                result = run_source_by_id(
+                    selected_source["source_id"]
+                )
+
+            if result["status"] == "SUCCESS":
+                st.success("Collection completed successfully.")
+
+                st.write("Source:", result["source_name"])
+                st.write("Result:")
+                st.json(result["result"])
+
+            else:
+                st.error("Collection failed.")
+                st.write(result["error"])
+    else:
+        st.info("No active sources available.")
+
     st.markdown("**Manage a Source**")
 
     source_options = {
@@ -267,7 +298,10 @@ st.subheader("Analyze New Posts")
 
 if st.button("Run Claim Analysis"):
     try:
-        new_posts = get_posts()
+        new_posts = [
+            post for post in get_posts()
+            if post.get("text") and post["text"].strip()
+        ]
         from backend.database import get_cached_analysis
         import hashlib
 

@@ -1,4 +1,4 @@
-Twitter/X Intelligence Platform
+Web Intelligence Platform
 
 A multilingual social media intelligence application that collects public X posts, extracts and tracks claims across English, Hindi and Hinglish, analyses stance and risk, identifies potential duplicate or coordinated posts, and generates PDF intelligence reports.
 
@@ -231,6 +231,6 @@ streamlit run dashboard/app.py
 
 This application is designed for social media claim monitoring and research. Its outputs are indicators for further investigation, not verified facts. Human verification and independent evidence are necessary before drawing conclusions.
 
-- Project: Twitter/X Intelligence Platform
+- Project: Web Intelligence Platform
 - Purpose: Multilingual claim monitoring and intelligence reporting
 - Interface: Streamlit Web Application

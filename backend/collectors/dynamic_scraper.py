@@ -62,20 +62,31 @@ def scrape_dynamic_website(url):
 def save_dynamic_website(url, topic):
     result = scrape_dynamic_website(url)
 
-    change = detect_content_change(url, result["text"])
+    text = result.get("text", "").strip()
+
+    if not text:
+        return {
+            "status": "NO_CONTENT",
+            "message": "No readable content extracted. The website may require login or restrict automated access.",
+            "records_saved": 0
+        }
+
+    change = detect_content_change(url, text)
 
     if change["status"] == "UNCHANGED":
-        print("Website content unchanged. Skipping storage.")
-        return 0
+        return {
+            "status": "UNCHANGED",
+            "records_saved": 0
+        }
 
     post_id = hashlib.sha256(
-        (url + result["content_hash"]).encode("utf-8")
+        (url + change["content_hash"]).encode("utf-8")
     ).hexdigest()
 
     post = {
         "post_id": post_id,
         "topic": topic,
-        "text": result["text"],
+        "text": text,
         "author": None,
         "date": result["collected_at"],
         "url": url,
@@ -85,4 +96,10 @@ def save_dynamic_website(url, topic):
         "language": None
     }
 
-    return save_post(post)
+    inserted = save_post(post)
+
+    return {
+        "status": "SUCCESS",
+        "records_saved": inserted,
+        "content_length": len(text)
+    }
