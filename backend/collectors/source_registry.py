@@ -208,41 +208,51 @@ def run_source_by_id(source_id):
     try:
         result = run_source(source)
 
-        if isinstance(result, dict) and result.get("status") == "NO_CONTENT":
+        if isinstance(result, dict):
+            result_status = result.get("status", "").upper()
+
+            if result_status in ("ERROR", "FAILED", "NO_CONTENT"):
+                status = "FAILED"
+                error = result.get(
+                    "message",
+                    result.get("error", "Collection failed.")
+                )
+
+            elif result_status in ("SUCCESS", "UNCHANGED"):
+                status = result_status
+                error = None
+
+            else:
+                status = "FAILED"
+                error = "Collector returned an unrecognized result."
+
+        else:
             status = "FAILED"
-            error = result.get(
-                "message",
-                "No readable content extracted."
-            )
-            update_source_collection_status(
-                source_id, status, error
-            )
+            error = "Collector returned an invalid result format."
 
-            return {
-                "source_id": source_id,
-                "source_name": source["source_name"],
-                "status": status,
-                "error": error,
-                "result": result
-            }
+        update_source_collection_status(
+            source_id, status, error
+        )
 
-        status = "SUCCESS"
-        update_source_collection_status(source_id, status)
-
-        return {
+        response = {
             "source_id": source_id,
             "source_name": source["source_name"],
             "status": status,
             "result": result
         }
-    
+
+        if error:
+            response["error"] = error
+
+        return response
+
     except Exception as e:
         update_source_collection_status(
             source_id,
             "FAILED",
             str(e)
         )
-
+    
         return {
             "source_id": source_id,
             "source_name": source["source_name"],

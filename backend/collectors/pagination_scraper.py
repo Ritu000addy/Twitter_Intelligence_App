@@ -78,20 +78,32 @@ def scrape_infinite_scroll(url, max_scrolls=5):
 def save_infinite_scroll_website(url, topic, max_scrolls=5):
     result = scrape_infinite_scroll(url, max_scrolls)
 
-    change = detect_content_change(url, result["text"])
+    text = result.get("text", "").strip()
+
+    if not text:
+        return {
+            "status": "NO_CONTENT",
+            "message": "No readable content extracted from infinite-scroll pages.",
+            "records_saved": 0
+        }
+
+    change = detect_content_change(url, text)
 
     if change["status"] == "UNCHANGED":
         print("Infinite-scroll content unchanged. Skipping storage.")
-        return 0
+        return {
+            "status": "UNCHANGED",
+            "records_saved": 0
+        }
 
     post_id = hashlib.sha256(
-        (url + result["content_hash"]).encode("utf-8")
+        (url + change["content_hash"]).encode("utf-8")
     ).hexdigest()
 
     post = {
         "post_id": post_id,
         "topic": topic,
-        "text": result["text"],
+        "text": text,
         "author": None,
         "date": result["collected_at"],
         "url": url,
@@ -101,26 +113,45 @@ def save_infinite_scroll_website(url, topic, max_scrolls=5):
         "language": None
     }
 
-    return save_post(post)
+    inserted = save_post(post)
+
+    return {
+        "status": "SUCCESS",
+        "records_saved": inserted,
+        "content_length": len(text)
+    }
+
 
 
 def save_paginated_website(url, topic, max_pages=5):
     result = scrape_paginated_website(url, max_pages)
 
-    change = detect_content_change(url, result["text"])
+    text = result.get("text", "").strip()
+
+    if not text:
+        return {
+            "status": "NO_CONTENT",
+            "message": "No readable content extracted from paginated pages.",
+            "records_saved": 0
+        }
+
+    change = detect_content_change(url, text)
 
     if change["status"] == "UNCHANGED":
         print("Paginated content unchanged. Skipping storage.")
-        return 0
+        return {
+            "status": "UNCHANGED",
+            "records_saved": 0
+        }
 
     post_id = hashlib.sha256(
-        (url + result["content_hash"]).encode("utf-8")
+        (url + change["content_hash"]).encode("utf-8")
     ).hexdigest()
 
     post = {
         "post_id": post_id,
         "topic": topic,
-        "text": result["text"],
+        "text": text,
         "author": None,
         "date": result["collected_at"],
         "url": url,
@@ -130,7 +161,13 @@ def save_paginated_website(url, topic, max_pages=5):
         "language": None
     }
 
-    return save_post(post)
+    inserted = save_post(post)
+
+    return {
+        "status": "SUCCESS",
+        "records_saved": inserted,
+        "content_length": len(text)
+    }
 
 
 def scrape_paginated_website(url, max_pages=5):

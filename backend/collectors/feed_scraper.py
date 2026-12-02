@@ -1,3 +1,4 @@
+from sentence_transformers.util import retrieval
 import feedparser
 import hashlib
 from datetime import datetime, timezone
@@ -14,9 +15,25 @@ def scrape_feed(feed_url, topic):
         },
         timeout=20
     )
+    
     feed = feedparser.parse(response.content)
 
-    collected_entries = []
+    if not feed.entries:
+        if getattr(feed, "bozo", False):
+            return {
+                "status": "ERROR",
+                "message": str(feed.bozo_exception),
+                "records_saved": 0
+            }
+
+        return {
+            "status": "NO_CONTENT",
+            "message": "No feed entries found.",
+            "records_saved": 0
+        }
+
+    records_saved = 0
+    valid_entries = 0
 
     for entry in feed.entries:
         title = entry.get("title", "")
@@ -30,6 +47,8 @@ def scrape_feed(feed_url, topic):
 
         if not text:
             continue
+
+        valid_entries += 1
 
         change = detect_content_change(link, text)
 
@@ -53,12 +72,23 @@ def scrape_feed(feed_url, topic):
             "language": entry.get("language")
         }
 
-        inserted = save_post(post)
+        records_saved += save_post(post)
 
-        collected_entries.append({
-            "title": title,
-            "url": link,
-            "inserted": inserted
-        })
+    if valid_entries == 0:
+        return {
+            "status": "NO_CONTENT",
+            "message": "No readable feed entries found.",
+            "records_saved": 0
+        }
 
-    return collected_entries
+    if records_saved == 0:
+        return {
+            "status": "UNCHANGED",
+            "records_saved": 0
+        }
+
+    return {
+        "status": "SUCCESS",
+        "records_saved": records_saved,
+        "entries_processed": valid_entries
+    }

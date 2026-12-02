@@ -33,22 +33,65 @@ def extract_sitemap_urls(sitemap_url):
 def save_sitemap_pages(sitemap_url, topic, max_pages=20, delay_seconds=2):
     urls = extract_sitemap_urls(sitemap_url)
 
+    if not urls:
+        return {
+            "status": "NO_CONTENT",
+            "message": "No URLs discovered in the sitemap.",
+            "records_saved": 0
+        }
+
     saved_count = 0
     processed_count = 0
+    unchanged_count = 0
+    failed_count = 0
+    no_content_count = 0
 
     for index, url in enumerate(urls[:max_pages]):
         if index > 0:
             time.sleep(delay_seconds)
 
         try:
-            saved_count += save_scraped_website(url, topic)
-            processed_count += 1
+            result = save_scraped_website(url, topic)
+
+            if not isinstance(result, dict):
+                failed_count += 1
+                continue
+
+            page_status = result.get("status")
+
+            if page_status == "SUCCESS":
+                saved_count += result.get("records_saved", 0)
+                processed_count += 1
+
+            elif page_status == "UNCHANGED":
+                unchanged_count += 1
+                processed_count += 1
+
+            elif page_status == "NO_CONTENT":
+                no_content_count += 1
+
+            else:
+                failed_count += 1
 
         except Exception as error:
+            failed_count += 1
             print(f"Failed to collect {url}: {error}")
 
+    if saved_count > 0:
+        status = "SUCCESS"
+    elif processed_count > 0:
+        status = "UNCHANGED"
+    elif failed_count > 0:
+        status = "ERROR"
+    else:
+        status = "NO_CONTENT"
+
     return {
+        "status": status,
         "discovered_urls": len(urls),
         "processed_pages": processed_count,
-        "new_records_saved": saved_count
+        "records_saved": saved_count,
+        "unchanged_pages": unchanged_count,
+        "no_content_pages": no_content_count,
+        "failed_pages": failed_count
     }
