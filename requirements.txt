@@ -18,3 +18,4 @@ pypdf
 pytesseract
 pdf2image
 pillow
+streamlit-autorefresh

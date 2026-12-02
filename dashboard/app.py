@@ -2,6 +2,7 @@ import sys
 import os
 import time
 import streamlit as st
+from streamlit_autorefresh import st_autorefresh
 import hmac
 from pathlib import Path
 
@@ -15,7 +16,7 @@ import streamlit as st
 import plotly.express as px
 
 # Load Streamlit Cloud secrets into environment variables
-for key in ["SOCIALCRAWL_API_KEY", "GEMINI_API_KEY"]:
+for key in ["GEMINI_API_KEY"]:
     try:
         if key in st.secrets:
             os.environ[key] = str(st.secrets[key])
@@ -29,7 +30,7 @@ from backend.intelligence.report_generator import generate_pdf_report
 from backend.intelligence.claim_extractor import analyze_post
 from backend.intelligence.claim_grouping import group_claims
 from backend.collectors.scheduler import schedule_active_sources, schedule_source_check
-from backend.collectors.source_registry import run_active_sources, add_source, get_sources
+from backend.collectors.source_registry import run_active_sources, add_source, get_sources, set_source_status, delete_source
 from backend.collectors.source_detector import detect_source_method
 
 
@@ -65,6 +66,7 @@ if not st.session_state.get("scheduler_started", False):
     st.session_state.scheduler_started = True
 
 st.title("Twitter Intelligence Dashboard")
+st_autorefresh(interval=60000, key="dashboard_refresh")
 st.caption("Cross-language social media claim monitoring")
 
 st.subheader("Website Monitoring")
@@ -158,6 +160,29 @@ with st.form("register_source_form"):
 
 st.divider()
 
+if sources := get_sources():
+
+    total_sources = len(sources)
+
+    successful = sum(
+        1 for source in sources
+        if source.get("last_status") == "SUCCESS"
+    )
+
+    failed = sum(
+        1 for source in sources
+        if source.get("last_status") == "FAILED"
+    )
+
+    pending = total_sources - successful - failed
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    c1.metric("Total Sources", total_sources)
+    c2.metric("Successful", successful)
+    c3.metric("Failed", failed)
+    c4.metric("Pending / Not Run", pending)
+
 st.subheader("Registered Sources")
 
 sources = get_sources()
@@ -183,6 +208,58 @@ if sources:
         use_container_width=True,
         hide_index=True
     )
+
+    st.markdown("**Manage a Source**")
+
+    source_options = {
+        f"{s["source_id"]} - {s["source_name"]}": s 
+        for s in sources
+    }
+
+    selected_label = st.selectbox(
+        "Select source",
+        list(source_options.keys())
+    )
+
+    selected_source = source_options[selected_label]
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        if selected_source["is_active"]:
+            if st.button("Deactivate Source"):
+                set_source_status(
+                    selected_source["source_id"],
+                    False
+                )
+                schedule_active_sources()
+                st.success("Source deactivated.")
+                st.rerun()
+
+        else:
+            if st.button("Activate Source"):
+                set_source_status(
+                    selected_source["source_id"],
+                    True
+                )
+                schedule_active_sources()
+                st.success("Source activated and scheduled.")
+                st.rerun()
+
+    with col2:
+        confirm_delete = st.checkbox(
+            "Confirm permanent deletion"
+        )
+
+        if st.button(
+            "Delete Source",
+            disabled=not confirm_delete
+        ):
+            delete_source(selected_source["source_id"])
+            schedule_active_sources()
+            st.success("Source deleted.")
+            st.rerun()
+
 else:
     st.info("No sources registered yet.")
 

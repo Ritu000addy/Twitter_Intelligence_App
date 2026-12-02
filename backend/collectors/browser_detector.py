@@ -52,6 +52,19 @@ def inspect_browser_behavior(url):
 
         combined_scripts = " ".join(script_text).lower()
 
+        # Detect data embedded in JavaScript
+        if any(
+            marker in combined_scripts
+            for marker in [
+                "var data =",
+                "let data =",
+                "const data =",
+                "window.__initial_state__",
+                "window.__data__"
+            ]
+        ):
+            result["has_dynamic_content"] = True
+
         scroll_indicators = [
             "onscroll",
             "scrolltop",
@@ -69,7 +82,21 @@ def inspect_browser_behavior(url):
         # Inspect dynamically loaded content
         body_text = page.locator("body").inner_text()
 
-        if len(body_text.strip()) < 200 and len(script_text) > 0:
+        if len(script_text) >0 and (
+            len(body_text.strip()) <200
+            or any(
+                indicator in combined_scripts
+                for indicator in [
+                    "fetch(",
+                    "xmlhttprequest",
+                    "axios",
+                    "document.createelement",
+                    "innerhtml",
+                    "appendchild",
+                    "intersectionobserver"
+                ]
+            )
+        ):
             result["has_dynamic_content"] = True
 
         browser.close()

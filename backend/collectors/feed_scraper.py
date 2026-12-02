@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from backend.database import save_post
 
 from backend.collectors.http_utils import fetch_with_retry
+from backend.collectors.change_detector import detect_content_change
 
 def scrape_feed(feed_url, topic):
     response = fetch_with_retry(
@@ -22,13 +23,21 @@ def scrape_feed(feed_url, topic):
         summary = entry.get("summary", "")
         link = entry.get("link", "")
 
+        if not link:
+            continue
+
         text = f"{title}\n{summary}".strip()
 
         if not text:
             continue
 
+        change = detect_content_change(link, text)
+
+        if change["status"] == "UNCHANGED":
+            continue
+
         post_id = hashlib.sha256(
-            (link + text).encode("utf-8")
+            (link + change["content_hash"]).encode("utf-8")
         ).hexdigest()
 
         post = {

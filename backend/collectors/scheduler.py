@@ -65,6 +65,20 @@ def schedule_ai_analysis():
 def schedule_active_sources():
     sources = get_sources(active_only=True)
 
+    active_job_ids = {
+        f"source_{source['source_id']}"
+        for source in sources
+    }
+
+    # Remove jobs for inactive or deleted sources
+    for job in scheduler.get_jobs():
+        if (
+            job.id.startswith("source_")
+            and job.id not in active_job_ids
+        ):
+            scheduler.remove_job(job.id)
+
+    # Schedule or update active sources
     for source in sources:
         schedule_source_check(source)
 

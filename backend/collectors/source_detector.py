@@ -82,6 +82,13 @@ def detect_source_method(url):
                 "signals": browser_result["scroll_signals"]
             }
 
+        if browser_result["has_dynamic_content"]:
+            return {
+                "method": "dynamic",
+                "confidence": "high",
+                "reason": "Dynamic content detected through browser inspection."
+            }
+
         if browser_result["has_pagination"]:
             return {
                 "method": "pagination",
@@ -125,15 +132,6 @@ def detect_source_method(url):
                 "method": "dynamic",
                 "confidence": "medium",
                 "reason": "JavaScript-dependent rendering indicators detected."
-            }
-
-        browser_result = inspect_browser_behavior(url)
-
-        if browser_result["has_dynamic_content"]:
-            return {
-                "method": "dynamic",
-                "confidence": "medium",
-                "reason": "Dynamic content detected through browser inspection."
             }
 
         return {

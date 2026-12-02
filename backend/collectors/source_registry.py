@@ -162,7 +162,10 @@ def run_active_sources():
     for source in sources:
         try:
             result = run_source(source)
-            update_source_last_collected(source["source_id"])
+            update_source_collection_status(
+                source["source_id"],
+                "SUCCESS"
+            )
 
             results.append({
                 "source_id": source["source_id"],
@@ -172,6 +175,13 @@ def run_active_sources():
             })
 
         except Exception as error:
+
+            update_source_collection_status(
+                source["source_id"],
+                "FAILED",
+                str(error)
+            )
+            
             results.append({
                 "source_id": source["source_id"],
                 "source_name": source["source_name"],
