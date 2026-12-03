@@ -105,6 +105,21 @@ with st.form("register_source_form"):
 
                 collection_method = detection.get("method")
 
+                if detection.get("access_restricted"):
+                    st.warning(
+                        "Access restrictions detected. This source may requir                e "
+                        "authorized authentication or manual access approval."
+                    )
+
+                    st.json({
+                        "requires_login": detection.get("requires_login"),
+                        "has_captcha": detection.get("has_captcha"),
+                        "access_restricted": detection.get("access_restricted"),
+                        "http_status": detection.get("http_status"),
+                        "signals": detection.get("signals")
+                    })
+                    st.stop()
+
                 if not collection_method:
                     st.error(
                         f"Source detection failed: {detection.get('reason')}"
@@ -166,18 +181,19 @@ if sources := get_sources():
 
     successful = sum(
         1 for source in sources
-        if source.get("last_status", "").upper()
+        if (source.get("last_status") or "").upper()
         in ("SUCCESS", "UNCHANGED")
     )
 
     failed = sum(
         1 for source in sources
-        if source.get("last_status", "").upper() == "FAILED"
+        if (source.get("last_status") or "").upper() == "FAILED"
     )
 
     pending = sum(
         1 for source in sources
-        if source.get("last_status") in (None, "", "PENDING")
+        if (source.get("last_status") or "").upper()
+        in ("", "PENDING")
     )
 
     c1, c2, c3, c4 = st.columns(4)
@@ -234,13 +250,22 @@ if sources:
             if result["status"] == "SUCCESS":
                 st.success("Collection completed successfully.")
 
-                st.write("Source:", result["source_name"])
-                st.write("Result:")
-                st.json(result["result"])
+            elif result["status"] == "UNCHANGED":
+                st.info("Collection completed. No new or changed content found.")
+
+            elif result["status"] == "ACCESS_RESTRICTED":
+                st.warning("Access restricted. Login or permission may be required.")
 
             else:
                 st.error("Collection failed.")
-                st.write(result["error"])
+                st.write(result.get("error", "An unknown collection error occurred."))
+
+
+            st.write("Source:", result.get("source_name", "Unknown"))
+            st.write("Status:", result.get("status"))
+            st.write("Result:")
+            st.json(result.get("result", {}))
+                
     else:
         st.info("No active sources available.")
 

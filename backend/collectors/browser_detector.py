@@ -1,4 +1,3 @@
-
 from playwright.sync_api import sync_playwright
 
 
@@ -7,98 +6,166 @@ def inspect_browser_behavior(url):
         "has_pagination": False,
         "has_infinite_scroll": False,
         "has_dynamic_content": False,
+        "requires_login": False,
+        "has_captcha": False,
+        "access_restricted": False,
+        "http_status": None,
+        "api_responses": [],
         "pagination_signals": [],
-        "scroll_signals": []
+        "scroll_signals": [],
+        "access_signals": []
     }
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
 
-        page = browser.new_page()
+            try:
+                page = browser.new_page()
 
-        page.goto(
-            url,
-            wait_until="domcontentloaded",
-            timeout=30000
-        )
+                page.on(
+                    "response",
+                    lambda response: result["api_responses"].append({
+                        "url": response.url,
+                        "status": response.status
+                    })
+                    if (
+                        "json" in response.headers.get("content-type", "").lower()
+                        and len(result["api_responses"]) <20
+                    )
+                    else None
+                )
 
-        page.wait_for_timeout(2000)
+                response = page.goto(
+                    url,
+                    wait_until="domcontentloaded",
+                    timeout=30000
+                )
 
-        # Inspect pagination links
-        pagination_links = page.locator(
-            "a[rel='next'], a.next, li.next a"
-        )
+                if response:
+                    result["http_status"] = response.status
 
-        if pagination_links.count() > 0:
-            result["has_pagination"] = True
-            result["pagination_signals"].append(
-                "Next-page link detected"
-            )
+                page.wait_for_timeout(2000)
 
-        # Inspect visible pagination text
-        next_text = page.get_by_text(
-            "Next",
-            exact=False
-        )
+                html = page.content().lower()
 
-        if next_text.count() > 0:
-            result["has_pagination"] = True
-            result["pagination_signals"].append(
-                "Next-page text detected"
-            )
+                body_text = page.locator("body").inner_text(
+                    timeout=10000
+                ).lower()
 
-        # Inspect JavaScript scrolling behavior
-        script_text = page.locator("script").all_text_contents()
+                # Access restriction detection
+                if result["http_status"] in [401,403,429]:
+                    result["access_restricted"] = True 
+                    result["access_signals"].append(
+                        f"HTTP {result['http_status']} response"
+                    )
 
-        combined_scripts = " ".join(script_text).lower()
+                # Login detection
+                if page.locator('input[type="password"]').count() >0:
+                    result["requires_login"] = True
+                    result["access_signals"].append(
+                        "Password input detected"
+                    )
 
-        # Detect data embedded in JavaScript
-        if any(
-            marker in combined_scripts
-            for marker in [
-                "var data =",
-                "let data =",
-                "const data =",
-                "window.__initial_state__",
-                "window.__data__"
-            ]
-        ):
-            result["has_dynamic_content"] = True
+                login_terms = [
+                    "sign in to continue",
+                    "log in to continue",
+                    "login required",
+                    "please log in",
+                    "please sign in"
+                ]
 
-        scroll_indicators = [
-            "onscroll",
-            "scrolltop",
-            "scrollheight",
-            "intersectionobserver",
-            "infinite-scroll",
-            "infinite_scroll"
-        ]
+                if any(term in body_text for term in login_terms):
+                    result["requires_login"] = True
+                    result["access_signals"].append(
+                        "Login requirement text detected"
+                    )
 
-        for indicator in scroll_indicators:
-            if indicator in combined_scripts:
-                result["has_infinite_scroll"] = True
-                result["scroll_signals"].append(indicator)
+                # CAPTCHA detection
+                captcha_terms = [
+                    "captcha",
+                    "verify you are human",
+                    "are you a robot",
+                    "securiity challenge"
+                ]
 
-        # Inspect dynamically loaded content
-        body_text = page.locator("body").inner_text()
+                if any(term in html for term in captcha_terms):
+                    result["has_captcha"] = True
+                    result["access_restricted"] = True
+                    result["access_signals"].append(
+                        "CAPTCHA or security challenge detected"
+                    )
 
-        if len(script_text) >0 and (
-            len(body_text.strip()) <200
-            or any(
-                indicator in combined_scripts
-                for indicator in [
+                # Pagination detection
+                pagination_selectors = [
+                    "a[rel='next']",
+                    "a.next",
+                    "li.next a",
+                    "button[aria-label*='next' i]"
+                ]
+
+                for selector in pagination_selectors:
+                    if page.locator(selector).count() > 0:
+                        result["has_pagination"] = True
+                        result["pagination_signals"].append(
+                            f"Pagination selector: {selector}"
+                        )
+
+                # Load more detection
+                load_more_terms = [
+                    "load more",
+                    "show more",
+                    "next page"
+                ]
+
+                for term in load_more_terms:
+                    if page.get_by_text(
+                        term,
+                        exact=False
+                    ).count() > 0:
+                        result["has_pagination"] = True
+                        result["pagination_signals"].append(
+                            f"Load-more control: {term}"
+                        )
+
+                # Infinite-scroll detection
+                scripts = " ".join(
+                    page.locator("script").all_text_contents()
+                ).lower()
+
+                scroll_indicators = [
+                    "onscroll",
+                    "scrollheight",
+                    "intersectionobserver",
+                    "infinite-scroll",
+                    "infinite_scroll"
+                ]
+
+                for indicator in scroll_indicators:
+                    if indicator in scripts:
+                        result["has_infinite_scroll"] = True
+                        result["scroll_signals"].append(indicator)
+
+                # Dynammic content detection
+                dynamic_indicators = [
                     "fetch(",
                     "xmlhttprequest",
                     "axios",
-                    "document.createelement",
-                    "innerhtml",
                     "appendchild",
-                    "intersectionobserver"
+                    "innerhtml",
+                    "createelement"
                 ]
-            )
-        ):
-            result["has_dynamic_content"] = True
 
-        browser.close()
+                if any(item in scripts for item in dynamic_indicators):
+                    result["has_dynamic_content"] = True
 
+                if len(scripts) > 0 and len(body_text.strip()) < 200:
+                    result["has_dynamic_content"] = True
+
+            finally:
+                browser.close()
+        
+    except Exception as e:
+        result["error"] = str(e)
+       
     return result

@@ -211,7 +211,14 @@ def run_source_by_id(source_id):
         if isinstance(result, dict):
             result_status = result.get("status", "").upper()
 
-            if result_status in ("ERROR", "FAILED", "NO_CONTENT"):
+            if result_status == "ACCESS_RESTRICTED":
+                status = "ACCESS_RESTRICTED"
+                error = result.get(
+                    "message",
+                    "Login or access restriction detected."
+                )
+
+            elif result_status in ("ERROR", "FAILED", "NO_CONTENT"):
                 status = "FAILED"
                 error = result.get(
                     "message",
