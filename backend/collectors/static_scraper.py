@@ -14,6 +14,41 @@ HEADERS = {
 }
 
 
+def detect_static_restrictions(soup, text):
+    indicators = []
+
+    if soup.find("input", {"type": "password"}):
+        indicators.append("PASSWORD_FIELD")
+
+    if soup.find("form", attrs={"action": True}) and soup.find(
+        "input", {"type": "password"}
+    ):
+        indicators.append("LOGIN_FORM")
+
+    restricted_phrases = [
+        "sign in to continue",
+        "log in to continue",
+        "login to continue",
+        "access denied",
+        "request blocked",
+        "verify you are human",
+        "unusual traffic",
+        "security challenge",
+        "forgot password",
+        "password reset",
+        "authentication required",
+        "enable javascript and cookies to continue"
+    ]
+
+    page_content = text.lower()
+
+    for phrase in restricted_phrases:
+        if phrase in page_content:
+            indicators.append(phrase)
+
+    return list(set(indicators))
+
+
 def scrape_website(url):
     response = fetch_with_retry(
         url,
@@ -26,7 +61,7 @@ def scrape_website(url):
     # Remove unnecessary elements
     for element in soup([
     "script", "style", "nav", "footer", "header",
-    "aside", "form"
+    "aside"
     ]):
         element.decompose()
 
@@ -55,6 +90,8 @@ def scrape_website(url):
     text = soup.get_text(separator=" ", strip=True)
     text = " ".join(text.split())
 
+    access_indicators = detect_static_restrictions(soup, text)
+
     text = text.replace("Last updated", "")
 
     links = []
@@ -74,6 +111,7 @@ def scrape_website(url):
         "title": title,
         "text": text,
         "links": list(set(links)),
+        "access_indicators": access_indicators,
         "content_hash": content_hash,
         "collected_at": datetime.now(timezone.utc).isoformat()
     }
@@ -83,11 +121,52 @@ def save_scraped_website(url, topic):
     result = scrape_website(url)
 
     text = result.get("text", "").strip()
+    title = result.get("title", "").strip()
 
-    if not text:
+    access_indicators = result.get("access_indicators", [])
+
+    if access_indicators:
+        return {
+            "status": "ACCESS_RESTRICTED",
+            "message": "Authentication or access-restriction page detected.",
+            "matched_indicators": access_indicators,
+            "records_saved": 0
+        }
+
+    if not text or len(text) < 100:
         return {
             "status": "NO_CONTENT",
-            "message": "No readable content extracted.",
+            "message": "Insufficient readable content extracted.",
+            "records_saved": 0
+        }
+
+    # Detect login and access-restriction pages
+    restricted_phrases = [
+        "sign in to continue",
+        "log in to continue",
+        "login to continue",
+        "create an account to continue",
+        "access denied",
+        "request blocked",
+        "verify you are human",
+        "unusual traffic",
+        "security challenge",
+        "captcha",
+        "enable javascript and cookies to continue"
+    ]
+
+    page_content = (title + " " + text[:5000]).lower()
+
+    matched_phrases = [
+        phrase for phrase in restricted_phrases
+        if phrase in page_content
+    ]
+
+    if matched_phrases:
+        return {
+            "status": "ACCESS_RESTRICTED",
+            "message": "Login, CAPTCHA or access-restriction page detected.",
+            "matched_indicators": matched_phrases,
             "records_saved": 0
         }
 

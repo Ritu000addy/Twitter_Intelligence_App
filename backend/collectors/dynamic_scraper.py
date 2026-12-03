@@ -23,6 +23,7 @@ def scrape_dynamic_website(url):
                 break
             except Exception:
                 if attempt == 2:
+                    browser.close()
                     raise
 
                 wait_seconds = 2 ** (attempt + 1)
@@ -43,6 +44,29 @@ def scrape_dynamic_website(url):
             """elements => elements.map(element => element.href)"""
         )
 
+        # Generic authentication detection
+        has_password_field = (
+            page.locator('input[type="password"]').count() > 0
+        )
+
+        has_login_form = page.locator(
+            'form:has(input[type="password"])'
+        ).count() > 0
+
+        captcha_selectors = [
+            'iframe[src*="captcha"]',
+            '[class*="captcha"]',
+            '[id*="captcha"]',
+            '[class*="recaptcha"]',
+            '[id*="recaptcha"]',
+            'iframe[src*="challenge"]'
+        ]
+
+        has_captcha = any(
+            page.locator(selector).count() > 0
+            for selector in captcha_selectors
+        )
+
         browser.close()
 
     content_hash = hashlib.sha256(
@@ -55,7 +79,10 @@ def scrape_dynamic_website(url):
         "text": text,
         "links": list(set(links)),
         "content_hash": content_hash,
-        "collected_at": datetime.now(timezone.utc).isoformat()
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+        "has_password_field": has_password_field,
+        "has_login_form": has_login_form,
+        "has_captcha": has_captcha
     }
 
 
@@ -63,11 +90,56 @@ def save_dynamic_website(url, topic):
     result = scrape_dynamic_website(url)
 
     text = result.get("text", "").strip()
+    title = result.get("title", "").strip()
 
-    if not text:
+    if not text or len(text) < 100:
         return {
             "status": "NO_CONTENT",
-            "message": "No readable content extracted. The website may require login or restrict automated access.",
+            "message": "Insufficient readable content extracted.",
+            "records_saved": 0
+        }
+
+    page_content = (title + " " + text[:5000]).lower()
+
+    restricted_phrases = [
+        "sign in to continue",
+        "log in to continue",
+        "login to continue",
+        "access denied",
+        "request blocked",
+        "verify you are human",
+        "unusual traffic",
+        "security challenge",
+        "captcha",
+        "enable javascript and cookies to continue",
+        "forgot password",
+        "password reset",
+        "authentication required"
+    ]
+
+    matched_phrases = [
+        phrase for phrase in restricted_phrases
+        if phrase in page_content
+    ]
+
+    matched_indicators = []
+
+    if result.get("has_login_form"):
+        matched_indicators.append("LOGIN_FORM")
+
+    if result.get("has_password_field"):
+        matched_indicators.append("PASSWORD_FIELD")
+
+    if result.get("has_captcha"):
+        matched_indicators.append("CAPTCHA_ELEMENT")
+
+    matched_indicators.extend(matched_phrases)
+
+    if matched_indicators:
+        return {
+            "status": "ACCESS_RESTRICTED",
+            "message": "Authentication or access-restriction page detected.",
+            "matched_indicators": list(set(matched_indicators)),
             "records_saved": 0
         }
 

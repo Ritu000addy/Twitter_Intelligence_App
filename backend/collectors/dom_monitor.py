@@ -5,6 +5,7 @@ import hashlib
 
 from backend.database import save_post
 from backend.collectors.change_detector import detect_content_change
+from backend.collectors.pagination_scraper import detect_page_restrictions
 
 def monitor_dom_element(url, selector):
     with sync_playwright() as p:
@@ -41,6 +42,8 @@ def monitor_dom_element(url, selector):
             text = elements.nth(i).inner_text()
             content.append(text.strip())
 
+        access_indicators = detect_page_restrictions(page)
+        
         browser.close()
 
     combined_text = "\n".join(content)
@@ -53,6 +56,7 @@ def monitor_dom_element(url, selector):
         "source_url": url,
         "selector": selector,
         "content": combined_text,
+        "access_indicators": access_indicators,
         "content_hash": content_hash,
         "collected_at": datetime.now(timezone.utc).isoformat()
     }
@@ -62,6 +66,16 @@ def save_dom_monitor(url, selector, topic):
     result = monitor_dom_element(url, selector)
 
     content = result.get("content", "").strip()
+
+    access_indicators = result.get("access_indicators", [])
+
+    if access_indicators:
+        return {
+        "status": "ACCESS_RESTRICTED",
+        "message": "Authentication or access-restriction page detected.",
+        "matched_indicators": access_indicators,
+        "records_saved": 0
+    }
 
     if not content:
         return {

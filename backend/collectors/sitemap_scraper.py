@@ -45,6 +45,7 @@ def save_sitemap_pages(sitemap_url, topic, max_pages=20, delay_seconds=2):
     unchanged_count = 0
     failed_count = 0
     no_content_count = 0
+    restricted_count = 0
 
     for index, url in enumerate(urls[:max_pages]):
         if index > 0:
@@ -70,6 +71,9 @@ def save_sitemap_pages(sitemap_url, topic, max_pages=20, delay_seconds=2):
             elif page_status == "NO_CONTENT":
                 no_content_count += 1
 
+            elif page_status == "ACCESS_RESTRICTED":
+                restricted_count += 1
+
             else:
                 failed_count += 1
 
@@ -93,5 +97,6 @@ def save_sitemap_pages(sitemap_url, topic, max_pages=20, delay_seconds=2):
         "records_saved": saved_count,
         "unchanged_pages": unchanged_count,
         "no_content_pages": no_content_count,
+        "restricted_pages": restricted_count,
         "failed_pages": failed_count
     }

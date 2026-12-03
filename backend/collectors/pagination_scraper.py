@@ -9,6 +9,56 @@ import hashlib
 from backend.database import save_post
 from backend.collectors.change_detector import detect_content_change
 
+
+def detect_page_restrictions(page):
+    text = page.locator("body").inner_text().lower()
+
+    indicators = []
+
+    if page.locator('input[type="password"]').count() > 0:
+        indicators.append("PASSWORD_FIELD")
+
+    if page.locator(
+        'form:has(input[type="password"])'
+    ).count() > 0:
+        indicators.append("LOGIN_FORM")
+
+    captcha_selectors = [
+        'iframe[src*="captcha"]',
+        '[class*="captcha"]',
+        '[id*="captcha"]',
+        '[class*="recaptcha"]',
+        '[id*="recaptcha"]',
+        'iframe[src*="challenge"]'
+    ]
+
+    for selector in captcha_selectors:
+        if page.locator(selector).count() > 0:
+            indicators.append("CAPTCHA_ELEMENT")
+            break
+
+    restricted_phrases = [
+        "sign in to continue",
+        "log in to continue",
+        "login to continue",
+        "access denied",
+        "request blocked",
+        "verify you are human",
+        "unusual traffic",
+        "security challenge",
+        "forgot password",
+        "password reset",
+        "authentication required",
+        "enable javascript and cookies to continue"
+    ]
+
+    for phrase in restricted_phrases:
+        if phrase in text:
+            indicators.append(phrase)
+
+    return list(set(indicators))
+
+
 def scrape_infinite_scroll(url, max_scrolls=5):
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -59,6 +109,8 @@ def scrape_infinite_scroll(url, max_scrolls=5):
             """elements => elements.map(element => element.href)"""
         )
 
+        access_indicators = detect_page_restrictions(page)
+
         browser.close()
 
     content_hash = hashlib.sha256(
@@ -70,6 +122,7 @@ def scrape_infinite_scroll(url, max_scrolls=5):
         "title": title,
         "text": text,
         "links": list(set(links)),
+        "access_indicators": access_indicators,
         "content_hash": content_hash,
         "collected_at": datetime.now(timezone.utc).isoformat()
     }
@@ -79,6 +132,16 @@ def save_infinite_scroll_website(url, topic, max_scrolls=5):
     result = scrape_infinite_scroll(url, max_scrolls)
 
     text = result.get("text", "").strip()
+
+    access_indicators = result.get("access_indicators", [])
+
+    if access_indicators:
+        return {
+            "status": "ACCESS_RESTRICTED",
+            "message": "Authentication or access-restriction page detected.",
+            "matched_indicators": access_indicators,
+            "records_saved": 0
+        }    
 
     if not text:
         return {
@@ -128,6 +191,16 @@ def save_paginated_website(url, topic, max_pages=5):
 
     text = result.get("text", "").strip()
 
+    access_indicators = result.get("access_indicators", [])
+
+    if access_indicators:
+        return {
+        "status": "ACCESS_RESTRICTED",
+        "message": "Authentication or access-restriction page detected.",
+        "matched_indicators": access_indicators,
+        "records_saved": 0
+    }
+
     if not text:
         return {
             "status": "NO_CONTENT",
@@ -174,6 +247,7 @@ def scrape_paginated_website(url, max_pages=5):
     all_text = []
     all_links = []
     visited_urls = []
+    access_indicators = []
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -205,6 +279,11 @@ def scrape_paginated_website(url, max_pages=5):
                     time.sleep(wait_seconds)
 
             page.wait_for_timeout(1500)
+            page_indicators = detect_page_restrictions(page)
+
+            if page_indicators:
+                access_indicators.extend(page_indicators)
+                break
 
             text = page.locator("body").inner_text()
             all_text.append(" ".join(text.split()))
@@ -240,8 +319,9 @@ def scrape_paginated_website(url, max_pages=5):
         "source_url": url,
         "title": title,
         "text": combined_text,
-        "links": list(set(all_links)),
+        "links": list(set(all_links)),        
         "visited_pages": visited_urls,
-        "content_hash": content_hash,
+        "access_indicators": list(set(access_indicators)),
+        "content_hash": content_hash,        
         "collected_at": datetime.now(timezone.utc).isoformat()
     }

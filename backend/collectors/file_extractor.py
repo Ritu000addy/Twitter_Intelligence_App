@@ -28,6 +28,29 @@ def extract_pdf_text(pdf_url):
 
     # Verify that the downloaded file is a PDF
     if not response.content.startswith(b"%PDF"):
+        response_text = response.text.lower()
+
+        restricted_phrases = [
+            "access denied",
+            "request blocked",
+            "authentication required",
+            "sign in to continue",
+            "log in to continue",
+            "verify you are human",
+            "unusual traffic",
+            "security challenge"
+        ]
+
+        matched_indicators = [
+            phrase for phrase in restricted_phrases
+            if phrase in response_text
+        ]
+
+        if matched_indicators:
+            raise PermissionError(
+                "ACCESS_RESTRICTED: " + ", ".join(matched_indicators)
+            )
+
         raise ValueError("The URL did not return a valid PDF file.")
 
     reader = PdfReader(BytesIO(response.content))
@@ -69,7 +92,15 @@ def extract_pdf_text(pdf_url):
 
 
 def save_pdf_document(pdf_url, topic):
-    result = extract_pdf_text(pdf_url)
+    try:
+        result = extract_pdf_text(pdf_url)
+        
+    except PermissionError as error:
+        return {
+            "status": "ACCESS_RESTRICTED",
+            "message": str(error),
+            "records_saved": 0
+        }
 
     text = result.get("text", "").strip()
 

@@ -1,4 +1,3 @@
-from sentence_transformers.util import retrieval
 import feedparser
 import hashlib
 from datetime import datetime, timezone
@@ -17,6 +16,32 @@ def scrape_feed(feed_url, topic):
     )
     
     feed = feedparser.parse(response.content)
+
+    response_text = response.text.lower()
+
+    restricted_phrases = [
+        "access denied",
+        "request blocked",
+        "authentication required",
+        "sign in to continue",
+        "log in to continue",
+        "verify you are human",
+        "unusual traffic",
+        "security challenge"
+    ]
+
+    matched_indicators = [
+        phrase for phrase in restricted_phrases
+        if phrase in response_text
+    ]
+
+    if matched_indicators:
+        return {
+            "status": "ACCESS_RESTRICTED",
+            "message": "Feed access restriction detected.",
+            "matched_indicators": matched_indicators,
+            "records_saved": 0
+        }
 
     if not feed.entries:
         if getattr(feed, "bozo", False):
