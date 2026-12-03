@@ -3,6 +3,9 @@ import hashlib
 from datetime import datetime, timezone
 from backend.database import save_post
 
+from urllib.parse import urlparse
+from backend.collectors.file_extractor import bulk_extract_documents
+
 from backend.collectors.http_utils import fetch_with_retry
 from backend.collectors.change_detector import detect_content_change
 
@@ -60,10 +63,37 @@ def scrape_feed(feed_url, topic):
     records_saved = 0
     valid_entries = 0
 
+    document_urls = []
+
     for entry in feed.entries:
         title = entry.get("title", "")
         summary = entry.get("summary", "")
         link = entry.get("link", "")
+
+        for enclosure in entry.get("enclosures", []):
+            enclosure_url = enclosure.get("href") or enclosure.get("url")
+
+            if enclosure_url:
+                document_urls.append(enclosure_url)
+
+        for alternate_link in entry.get("links", []):
+            href = alternate_link.get("href", "")
+            link_type = alternate_link.get("type", "").lower()
+
+            if link_type in (
+                "application/pdf",
+                "application/msword",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.ms-excel",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            ):
+                if href:
+                    document_urls.append(href)
+
+        if link and urlparse(link).path.lower().endswith(
+            (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".txt")
+        ):
+            document_urls.append(link)
 
         if not link:
             continue
@@ -99,6 +129,12 @@ def scrape_feed(feed_url, topic):
 
         records_saved += save_post(post)
 
+    document_results = bulk_extract_documents(
+        list(dict.fromkeys(document_urls)),
+        topic,
+        max_documents=10
+    )
+
     if valid_entries == 0:
         return {
             "status": "NO_CONTENT",
@@ -109,11 +145,13 @@ def scrape_feed(feed_url, topic):
     if records_saved == 0:
         return {
             "status": "UNCHANGED",
-            "records_saved": 0
+            "records_saved": 0,
+            "documents": document_results
         }
 
     return {
         "status": "SUCCESS",
         "records_saved": records_saved,
-        "entries_processed": valid_entries
+        "entries_processed": valid_entries,
+        "documents": document_results
     }

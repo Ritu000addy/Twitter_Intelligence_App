@@ -9,6 +9,7 @@ from backend.database import save_post, save_extracted_tables, initialize_extrac
 
 from backend.collectors.change_detector import detect_content_change
 from backend.collectors.http_utils import fetch_with_retry
+from backend.collectors.file_extractor import bulk_extract_documents
 
 HEADERS = {
     "User-Agent": "PublicWebMonitor/1.0 (research data collection)"
@@ -206,13 +207,20 @@ def save_scraped_website(url, topic):
             "records_saved": 0
         }
 
+    document_results = bulk_extract_documents(
+        result.get("documents", []),
+        topic,
+        max_documents=10
+    )
+
     change = detect_content_change(url, text)
 
     if change["status"] == "UNCHANGED":
         print("Website content unchanged. Skipping storage.")
         return {
             "status": "UNCHANGED",
-            "records_saved": 0
+            "records_saved": 0,
+            "documents": document_results
         }
 
     post_id = hashlib.sha256(
@@ -237,5 +245,6 @@ def save_scraped_website(url, topic):
     return {
         "status": "SUCCESS",
         "records_saved": inserted,
-        "content_length": len(text)
+        "content_length": len(text),
+        "documents": document_results
     }

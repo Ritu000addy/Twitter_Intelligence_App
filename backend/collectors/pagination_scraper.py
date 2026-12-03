@@ -8,7 +8,7 @@ import hashlib
 
 from backend.database import save_post
 from backend.collectors.change_detector import detect_content_change
-
+from backend.collectors.file_extractor import bulk_extract_documents
 
 def detect_page_restrictions(page):
     text = page.locator("body").inner_text().lower()
@@ -109,6 +109,16 @@ def scrape_infinite_scroll(url, max_scrolls=5):
             """elements => elements.map(element => element.href)"""
         )
 
+        document_extensions = (
+            ".pdf", ".doc", ".docx", ".xls", ".xlsx",
+            ".ppt", ".pptx", ".odt", ".ods", ".txt"
+        )
+
+        documents = [
+            link for link in links
+            if urlparse(link).path.lower().endswith(document_extensions)
+        ]
+
         access_indicators = detect_page_restrictions(page)
 
         browser.close()
@@ -122,6 +132,7 @@ def scrape_infinite_scroll(url, max_scrolls=5):
         "title": title,
         "text": text,
         "links": list(set(links)),
+        "documents": list(set(documents)),
         "access_indicators": access_indicators,
         "content_hash": content_hash,
         "collected_at": datetime.now(timezone.utc).isoformat()
@@ -150,13 +161,20 @@ def save_infinite_scroll_website(url, topic, max_scrolls=5):
             "records_saved": 0
         }
 
+    document_results = bulk_extract_documents(
+        result.get("documents", []),
+        topic,
+        max_documents=10
+    )
+
     change = detect_content_change(url, text)
 
     if change["status"] == "UNCHANGED":
         print("Infinite-scroll content unchanged. Skipping storage.")
         return {
             "status": "UNCHANGED",
-            "records_saved": 0
+            "records_saved": 0,
+            "documents": document_results
         }
 
     post_id = hashlib.sha256(
@@ -181,7 +199,8 @@ def save_infinite_scroll_website(url, topic, max_scrolls=5):
     return {
         "status": "SUCCESS",
         "records_saved": inserted,
-        "content_length": len(text)
+        "content_length": len(text),
+        "documents": document_results
     }
 
 
@@ -208,13 +227,20 @@ def save_paginated_website(url, topic, max_pages=5):
             "records_saved": 0
         }
 
+    document_results = bulk_extract_documents(
+        result.get("documents", []),
+        topic,
+        max_documents=10
+    )
+
     change = detect_content_change(url, text)
 
     if change["status"] == "UNCHANGED":
         print("Paginated content unchanged. Skipping storage.")
         return {
             "status": "UNCHANGED",
-            "records_saved": 0
+            "records_saved": 0,
+            "documents": document_results
         }
 
     post_id = hashlib.sha256(
@@ -239,7 +265,8 @@ def save_paginated_website(url, topic, max_pages=5):
     return {
         "status": "SUCCESS",
         "records_saved": inserted,
-        "content_length": len(text)
+        "content_length": len(text),
+        "documents": document_results
     }
 
 
@@ -311,6 +338,16 @@ def scrape_paginated_website(url, max_pages=5):
 
     combined_text = "\n".join(all_text)
 
+    document_extensions = (
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx",
+        ".ppt", ".pptx", ".odt", ".ods", ".txt"
+    )
+
+    documents = [
+        link for link in all_links
+        if urlparse(link).path.lower().endswith(document_extensions)
+    ]
+
     content_hash = hashlib.sha256(
         combined_text.encode("utf-8")
     ).hexdigest()
@@ -319,7 +356,8 @@ def scrape_paginated_website(url, max_pages=5):
         "source_url": url,
         "title": title,
         "text": combined_text,
-        "links": list(set(all_links)),        
+        "links": list(set(all_links)),  
+        "documents": list(set(documents)),      
         "visited_pages": visited_urls,
         "access_indicators": list(set(access_indicators)),
         "content_hash": content_hash,        

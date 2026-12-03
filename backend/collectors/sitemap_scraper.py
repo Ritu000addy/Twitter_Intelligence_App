@@ -46,6 +46,9 @@ def save_sitemap_pages(sitemap_url, topic, max_pages=20, delay_seconds=2):
     failed_count = 0
     no_content_count = 0
     restricted_count = 0
+    documents_discovered = 0
+    documents_processed = 0
+    documents_saved = 0
 
     for index, url in enumerate(urls[:max_pages]):
         if index > 0:
@@ -59,6 +62,14 @@ def save_sitemap_pages(sitemap_url, topic, max_pages=20, delay_seconds=2):
                 continue
 
             page_status = result.get("status")
+
+            document_summary = result.get("documents", {})
+
+            documents_discovered += document_summary.get("documents_discovered", 0)
+            documents_processed += document_summary.get("documents_processed", 0)
+
+            for document in document_summary.get("results", []):
+                documents_saved += document.get("records_saved", 0)
 
             if page_status == "SUCCESS":
                 saved_count += result.get("records_saved", 0)
@@ -98,5 +109,8 @@ def save_sitemap_pages(sitemap_url, topic, max_pages=20, delay_seconds=2):
         "unchanged_pages": unchanged_count,
         "no_content_pages": no_content_count,
         "restricted_pages": restricted_count,
-        "failed_pages": failed_count
+        "failed_pages": failed_count,
+        "documents_discovered": documents_discovered,
+        "documents_processed": documents_processed,
+        "document_records_saved": documents_saved
     }

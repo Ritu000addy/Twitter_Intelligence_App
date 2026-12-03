@@ -4,6 +4,8 @@ from pypdf import PdfReader
 from datetime import datetime, timezone
 import hashlib
 
+from urllib.parse import urlparse
+
 from backend.database import save_post
 from backend.collectors.change_detector import detect_content_change
 from backend.collectors.http_utils import fetch_with_retry
@@ -117,7 +119,8 @@ def save_pdf_document(pdf_url, topic):
         print("PDF content unchanged. Skipping storage.")
         return {
             "status": "UNCHANGED",
-            "records_saved": 0
+            "records_saved": 0,
+            "content_length": len(text)
         }
 
     post_id = hashlib.sha256(
@@ -143,4 +146,43 @@ def save_pdf_document(pdf_url, topic):
         "status": "SUCCESS",
         "records_saved": inserted,
         "content_length": len(text)
+    }
+
+
+def bulk_extract_documents(document_urls, topic, max_documents=10):
+    results = []
+
+    unique_urls = list(dict.fromkeys(document_urls))
+
+    for document_url in unique_urls[:max_documents]:
+        extension = urlparse(document_url).path.lower()
+
+        if not extension.endswith(".pdf"):
+            results.append({
+                "url": document_url,
+                "status": "UNSUPPORTED_FORMAT",
+                "records_saved": 0
+            })
+            continue
+
+        try:
+            result = save_pdf_document(document_url, topic)
+
+        except Exception as error:
+            result = {
+                "status": "ERROR",
+                "message": str(error),
+                "records_saved": 0
+            }
+
+        results.append({
+            "url": document_url,
+            **result
+        })
+
+    return {
+        "documents_discovered": len(unique_urls),
+        "documents_processed": len(results),
+        "documents_remaining": max(0, len(unique_urls) - max_documents),
+        "results": results
     }

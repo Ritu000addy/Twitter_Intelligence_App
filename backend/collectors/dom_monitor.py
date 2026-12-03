@@ -2,7 +2,8 @@ import time
 from playwright.sync_api import sync_playwright
 from datetime import datetime, timezone
 import hashlib
-
+from urllib.parse import urlparse
+from backend.collectors.file_extractor import bulk_extract_documents
 from backend.database import save_post
 from backend.collectors.change_detector import detect_content_change
 from backend.collectors.pagination_scraper import detect_page_restrictions
@@ -42,6 +43,20 @@ def monitor_dom_element(url, selector):
             text = elements.nth(i).inner_text()
             content.append(text.strip())
 
+        links = page.locator("a[href]").evaluate_all(
+            """elements => elements.map(element => element.href)"""
+        )
+
+        document_extensions = (
+            ".pdf", ".doc", ".docx", ".xls", ".xlsx",
+            ".ppt", ".pptx", ".odt", ".ods", ".txt"
+        )
+
+        documents = [
+            link for link in links
+            if urlparse(link).path.lower().endswith(document_extensions)
+        ]
+
         access_indicators = detect_page_restrictions(page)
         
         browser.close()
@@ -54,6 +69,7 @@ def monitor_dom_element(url, selector):
 
     return {
         "source_url": url,
+        "documents": list(set(documents)),
         "selector": selector,
         "content": combined_text,
         "access_indicators": access_indicators,
@@ -84,6 +100,12 @@ def save_dom_monitor(url, selector, topic):
             "records_saved": 0
         }
 
+    document_results = bulk_extract_documents(
+        result.get("documents", []),
+        topic,
+        max_documents=10
+    )
+
     # Track each CSS selector independently
     monitor_key = f"{url}#dom-selector={selector}"
 
@@ -96,7 +118,8 @@ def save_dom_monitor(url, selector, topic):
         print("DOM content unchanged. Skipping storage.")
         return {
             "status": "UNCHANGED",
-            "records_saved": 0
+            "records_saved": 0,
+            "documents": document_results
         }
 
     post_id = hashlib.sha256(
@@ -121,5 +144,6 @@ def save_dom_monitor(url, selector, topic):
     return {
         "status": "SUCCESS",
         "records_saved": inserted,
-        "content_length": len(content)
+        "content_length": len(content),
+        "documents": document_results
     }

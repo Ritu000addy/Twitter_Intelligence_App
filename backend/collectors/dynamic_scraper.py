@@ -7,6 +7,7 @@ import hashlib
 
 from backend.database import save_post, save_extracted_tables, initialize_extracted_tables
 from backend.collectors.change_detector import detect_content_change
+from backend.collectors.file_extractor import bulk_extract_documents
 
 def scrape_dynamic_website(url):
     with sync_playwright() as p:
@@ -61,6 +62,16 @@ def scrape_dynamic_website(url):
             """elements => elements.map(element => element.href)"""
         )
 
+        document_extensions = (
+            ".pdf", ".doc", ".docx", ".xls", ".xlsx",
+            ".ppt", ".pptx", ".odt", ".ods", ".txt"
+        )
+
+        documents = [
+            link for link in links
+            if urlparse(link).path.lower().endswith(document_extensions)
+        ]
+
         # Generic authentication detection
         has_password_field = (
             page.locator('input[type="password"]').count() > 0
@@ -95,6 +106,7 @@ def scrape_dynamic_website(url):
         "title": title,
         "text": text,
         "links": list(set(links)),
+        "documents": list(set(documents)),
         "tables": tables,
         "content_hash": content_hash,
         "collected_at": datetime.now(timezone.utc).isoformat(),
@@ -164,12 +176,19 @@ def save_dynamic_website(url, topic):
             "records_saved": 0
         }
 
+    document_results = bulk_extract_documents(
+        result.get("documents", []),
+        topic,
+        max_documents=10
+    )
+
     change = detect_content_change(url, text)
 
     if change["status"] == "UNCHANGED":
         return {
             "status": "UNCHANGED",
-            "records_saved": 0
+            "records_saved": 0,
+            "documents": document_results
         }
 
     post_id = hashlib.sha256(
@@ -194,5 +213,6 @@ def save_dynamic_website(url, topic):
     return {
         "status": "SUCCESS",
         "records_saved": inserted,
-        "content_length": len(text)
+        "content_length": len(text),
+        "documents": document_results
     }
