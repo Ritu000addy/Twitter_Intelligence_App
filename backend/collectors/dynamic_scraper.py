@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse
 import hashlib
 
-from backend.database import save_post
+from backend.database import save_post, save_extracted_tables, initialize_extracted_tables
 from backend.collectors.change_detector import detect_content_change
 
 def scrape_dynamic_website(url):
@@ -39,6 +39,23 @@ def scrape_dynamic_website(url):
         title = page.title()
         text = page.locator("body").inner_text()
         text = " ".join(text.split())
+
+        # Extract dynamically rendered HTML tables
+        tables = page.locator("table").evaluate_all("""
+            elements => elements.map((table, index) => ({
+                table_index: index + 1,
+                rows: Array.from(table.querySelectorAll("tr"))
+                    .map(row => Array.from(
+                        row.querySelectorAll("th, td")
+                    ).map(cell => cell.innerText.trim()))
+                    .filter(row => row.length > 0)
+            }))
+        """)
+
+        tables = [
+            table for table in tables
+            if table["rows"]
+        ]
 
         links = page.locator("a[href]").evaluate_all(
             """elements => elements.map(element => element.href)"""
@@ -78,6 +95,7 @@ def scrape_dynamic_website(url):
         "title": title,
         "text": text,
         "links": list(set(links)),
+        "tables": tables,
         "content_hash": content_hash,
         "collected_at": datetime.now(timezone.utc).isoformat(),
         "has_password_field": has_password_field,
@@ -88,6 +106,9 @@ def scrape_dynamic_website(url):
 
 def save_dynamic_website(url, topic):
     result = scrape_dynamic_website(url)
+
+    initialize_extracted_tables()
+    save_extracted_tables(url, result.get("tables", []))
 
     text = result.get("text", "").strip()
     title = result.get("title", "").strip()

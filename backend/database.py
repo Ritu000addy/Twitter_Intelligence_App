@@ -1,4 +1,4 @@
-
+import json
 import sqlite3
 
 import os
@@ -355,3 +355,49 @@ def update_source_collection_status(source_id, status, error=None):
 
     conn.commit()
     conn.close()
+
+
+def initialize_extracted_tables():
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS extracted_tables (
+            table_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_url TEXT NOT NULL,
+            table_index INTEGER NOT NULL,
+            rows_json TEXT NOT NULL,
+            extracted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(source_url, table_index)
+        )
+    """)
+
+    conn.commit()
+    conn.close()
+
+
+def save_extracted_tables(source_url, tables):
+    import json
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    for table in tables:
+        cursor.execute("""
+            INSERT INTO extracted_tables
+            (source_url, table_index, rows_json)
+            VALUES (?, ?, ?)
+            ON CONFLICT(source_url, table_index)
+            DO UPDATE SET
+                rows_json = excluded.rows_json,
+                extracted_at = CURRENT_TIMESTAMP
+        """, (
+            source_url,
+            table["table_index"],
+            json.dumps(table["rows"], ensure_ascii=False)
+        ))
+
+    conn.commit()
+    conn.close()
+
+    return len(tables)

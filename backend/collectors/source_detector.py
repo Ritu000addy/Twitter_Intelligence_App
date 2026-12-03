@@ -1,7 +1,8 @@
+from attr import attrs
 from torch.ao.quantization.fx.utils import return_arg_list
 
 import xml.etree.ElementTree as ET
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 
 
@@ -27,7 +28,10 @@ def detect_source_method(url):
         "http_status": None,
         "feed_url": None,
         "content_type": None,
-        "structured_data": False
+        "structured_data": False,
+        "embedded_content": False,
+        "embedded_types": [],
+        "embedded_urls": []
     }
 
     try:
@@ -101,6 +105,57 @@ def detect_source_method(url):
         # HTML inspection
         soup = BeautifulSoup(content, "html.parser")
 
+        # Detect embedded content
+        embedded_types = []
+        embedded_urls = []
+
+        for tag_name in ("iframe", "embed", "object", "video", "audio"):
+            for tag in soup.find_all(tag_name):
+                embedded_types.append(tag_name)
+
+                embedded_url = (
+                    tag.get("src")
+                    or tag.get("data")
+                    or tag.get("data-src")
+                )
+
+                if tag_name == "video":
+                    for source_tag in tag.find_all("source"):
+                        source_url = source_tag.get("src") or source_tag.get("data-src")
+                        if source_url:
+                            embedded_urls.append(urljoin(url, source_url))
+
+                if embedded_url:
+                    absolute_url = urljoin(url, embedded_url)
+                    parsed_url = urlparse(absolute_url)
+
+                    auth_indicators = [
+                        "login", "signin", "sign-in",
+                        "auth", "oauth", "account",
+                        "googletagmanager", "google-analytics",
+                        "doubleclick", "hotjar", "segment"
+                    ]
+
+                    is_auth_url = (
+                        any(term in parsed_url.netloc.lower()
+                            for term in auth_indicators)
+                        or any(term in parsed_url.path.lower()
+                                for term in auth_indicators)
+                    )
+
+                    if not is_auth_url:
+                        embedded_urls.append(absolute_url)
+
+        result["embedded_content"] = bool(embedded_types)
+        result["embedded_types"] = sorted(set(embedded_types))
+        result["embedded_urls"] = list(set(embedded_urls))
+
+        if embedded_types:
+            result["signals"].append(
+                "Embedded content detected: "
+                + ", ".join(result["embedded_types"])
+            )
+
         # Discover RSS / Atom feeds
         for link in soup.find_all("link", href=True):
             rel = link.get("rel", [])
@@ -121,6 +176,22 @@ def detect_source_method(url):
         )
 
         result["structured_data"] = bool(structured_scripts)
+
+        # Detect embedded JSON
+        json_scripts = soup.find_all(
+            "script",
+            attrs={"type": "application/json"}
+        )
+
+        framework_json = soup.find_all(
+            "script",
+            id=["__NEXT_DATA__", "__NUXT_DATA__"]
+        )
+
+        if json_scripts or framework_json:
+            result["embedded_content"] = True
+            result["embedded_types"].append("embedded_json")
+            result["signals"].append("Embedded JSON data found")
 
         if structured_scripts:
             result["signals"].append("JSON-LD structured data found")
