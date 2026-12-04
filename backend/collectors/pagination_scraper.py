@@ -1,4 +1,5 @@
 import time
+import json
 
 from playwright.sync_api import sync_playwright
 from urllib.parse import urljoin, urlparse
@@ -6,7 +7,7 @@ from urllib.parse import urljoin, urlparse
 from datetime import datetime, timezone
 import hashlib
 
-from backend.database import save_post
+from backend.database import save_post, initialize_structured_data_table, save_structured_data
 from backend.collectors.change_detector import detect_content_change
 from backend.collectors.file_extractor import bulk_extract_documents
 
@@ -105,6 +106,48 @@ def scrape_infinite_scroll(url, max_scrolls=5):
         text = page.locator("body").inner_text()
         text = " ".join(text.split())
 
+        structured_data = []
+        for script in page.locator('script[type="application/ld+json"]').all():
+            raw_json = script.text_content()
+            if raw_json:
+                try:
+                    structured_data.append(json.loads(raw_json))
+                except (json.JSONDecodeError, TypeError):
+                    continue
+
+        structured_types = set()
+
+        pending_items = list(structured_data)
+
+        while pending_items:
+            item = pending_items.pop()
+
+            if isinstance(item, dict):
+                type_value = item.get("@type")
+
+                if isinstance(type_value, str):
+                    structured_types.add(type_value)
+
+                elif isinstance(type_value, list):
+                    structured_types.update(
+                        value for value in type_value
+                        if isinstance(value, str)
+                    )
+
+                pending_items.extend(item.values())
+
+            elif isinstance(item, list):
+                pending_items.extend(item)
+
+        embedded_json = []
+        for script in page.locator('script[type="application/json"]').all():
+            raw_json = script.text_content()
+            if raw_json:
+                try:
+                    embedded_json.append(json.loads(raw_json))
+                except (json.JSONDecodeError, TypeError):
+                    continue
+
         links = page.locator("a[href]").evaluate_all(
             """elements => elements.map(element => element.href)"""
         )
@@ -134,6 +177,9 @@ def scrape_infinite_scroll(url, max_scrolls=5):
         "links": list(set(links)),
         "documents": list(set(documents)),
         "access_indicators": access_indicators,
+        "structured_data": structured_data,
+        "structured_types": sorted(structured_types),
+        "embedded_json": embedded_json,
         "content_hash": content_hash,
         "collected_at": datetime.now(timezone.utc).isoformat()
     }
@@ -153,6 +199,13 @@ def save_infinite_scroll_website(url, topic, max_scrolls=5):
             "matched_indicators": access_indicators,
             "records_saved": 0
         }    
+
+    initialize_structured_data_table()
+    save_structured_data(
+        url,
+        result.get("structured_data", []),
+        result.get("embedded_json", [])        
+    )
 
     if not text:
         return {
@@ -220,6 +273,13 @@ def save_paginated_website(url, topic, max_pages=5):
         "records_saved": 0
     }
 
+    initialize_structured_data_table()
+    save_structured_data(
+        url,
+        result.get("structured_data", []),
+        result.get("embedded_json", [])
+    )
+
     if not text:
         return {
             "status": "NO_CONTENT",
@@ -275,6 +335,9 @@ def scrape_paginated_website(url, max_pages=5):
     all_links = []
     visited_urls = []
     access_indicators = []
+    all_structured_data = []
+    all_structured_types = set()
+    all_embedded_json = []
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -315,13 +378,67 @@ def scrape_paginated_website(url, max_pages=5):
             text = page.locator("body").inner_text()
             all_text.append(" ".join(text.split()))
 
+            for script in page.locator('script[type="application/ld+json"]').all():
+                raw_json = script.text_content()
+                if raw_json:
+                    try:
+                        all_structured_data.append(json.loads(raw_json))
+                    except (json.JSONDecodeError, TypeError):
+                        continue
+
+            pending_items = list(all_structured_data[-1:])
+
+            while pending_items:
+                item = pending_items.pop()
+
+                if isinstance(item, dict):
+                    type_value = item.get("@type")
+
+                    if isinstance(type_value, str):
+                        all_structured_types.add(type_value)
+
+                    elif isinstance(type_value, list):
+                        all_structured_types.update(
+                            value for value in type_value
+                            if isinstance(value, str)
+                        )
+
+                    pending_items.extend(item.values())
+
+                elif isinstance(item, list):
+                    pending_items.extend(item)
+
+            for script in page.locator('script[type="application/json"]').all():
+                raw_json = script.text_content()
+                if raw_json:
+                    try:
+                        all_embedded_json.append(json.loads(raw_json))
+                    except (json.JSONDecodeError, TypeError):
+                        continue
+
             links = page.locator("a[href]").evaluate_all(
                 """elements => elements.map(element => element.href)"""
             )
 
             all_links.extend(links)
 
-            next_button = page.locator("li.next a")
+            next_button = page.locator(
+                'a[rel~="next"], '
+                'a[aria-label*="next" i], '
+                'a[title*="next" i]'
+            )
+
+            if next_button.count() == 0:
+                for term in ["next", "continue reading", "next part"]:
+                    candidate = page.get_by_role(
+                        "link",
+                        name=term,
+                        exact=False
+                    )
+
+                    if candidate.count() > 0:
+                        next_button = candidate
+                        break
 
             if next_button.count() == 0:
                 break
@@ -360,6 +477,9 @@ def scrape_paginated_website(url, max_pages=5):
         "documents": list(set(documents)),      
         "visited_pages": visited_urls,
         "access_indicators": list(set(access_indicators)),
+        "structured_data": all_structured_data,
+        "structured_types": sorted(all_structured_types),
+        "embedded_json": all_embedded_json,
         "content_hash": content_hash,        
         "collected_at": datetime.now(timezone.utc).isoformat()
     }

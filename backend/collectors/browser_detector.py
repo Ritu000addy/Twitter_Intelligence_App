@@ -248,6 +248,93 @@ def inspect_browser_behavior(url):
                             if absolute_url not in result["embedded_urls"]:
                                 result["embedded_urls"].append(absolute_url)
 
+                # Generic embedded widgets and containers
+                generic_embed_selector = (
+                    '[data-embed], '
+                    '[data-embedded], '
+                    '[data-widget], '
+                    '[data-iframe]'
+                )
+
+                generic_embeds = page.locator(
+                    generic_embed_selector
+                ).all()
+
+                if generic_embeds:
+                    result["embedded_content"] = True
+                    result["embedded_types"].append(
+                        "embedded_container"
+                    )
+
+                    result["embedded_signals"].append(
+                        f"{len(generic_embeds)} generic embedded container(s) detected"
+                    )
+
+                for element in generic_embeds:
+                    source = (
+                        element.get_attribute("src")
+                        or element.get_attribute("data")
+                        or element.get_attribute("data-url")
+                        or element.get_attribute("data-src")
+                    )
+
+                    if source:
+                        absolute_url = page.evaluate(
+                            "(url) => new URL(url, document.baseURI).href",
+                            source
+                        )
+
+                        if absolute_url not in result["embedded_urls"]:
+                            result["embedded_urls"].append(absolute_url)
+
+                # Generic Shadow DOM detection
+                shadow_data = page.evaluate("""
+                    () => {
+                        const roots = []; 
+                        const urls = [];
+
+                        function inspect(root) {
+                            for (const element of root.querySelectorAll("*")) {
+                                if (element.shadowRoot) {
+                                    roots.push(element.tagName.toLowerCase());
+                                    inspect(element.shadowRoot);
+                                }
+
+                                const source =
+                                    element.getAttribute("src") ||
+                                    element.getAttribute("data-src") ||
+                                    element.getAttribute("data-url");
+
+                                if (source) {
+                                    try {
+                                        urls.push(
+                                            new URL(source, document.baseURI).href
+                                        );
+                                    } catch (e) {}
+                                }
+                            }
+                        }
+
+                        inspect(document);
+
+                        return {
+                            root_count: roots.length,
+                            urls: [...new Set(urls)]
+                        };
+                    }
+                """)
+
+                if shadow_data["root_count"] > 0:
+                    result["embedded_content"] = True
+                    result["embedded_types"].append("shadow_dom")
+                    result["embedded_signals"].append(
+                        f'{shadow_data["root_count"]} open Shadow DOM root(s) detected'
+                    )
+
+                for source in shadow_data["urls"]:
+                    if source not in result["embedded_urls"]:
+                        result["embedded_urls"].append(source)
+
                 # Detect embedded frames
                 for frame in page.frames:
                     if frame == page.main_frame:

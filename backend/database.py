@@ -426,28 +426,33 @@ def save_structured_data(source_url, structured_data, embedded_json=None):
     conn = get_connection()
     cursor = conn.cursor()
 
-    records = []
+    inserted = 0
 
-    for item in structured_data or []:
-        records.append(("JSON-LD", item))
+    try:
+        records = []
 
-    for item in embedded_json or []:
-        records.append(("EMBEDDED_JSON", item))
+        for item in structured_data or []:
+            records.append(("JSON-LD", item))
 
-    for data_type, item in records:
-        cursor.execute("""
-            INSERT OR IGNORE INTO extracted_structured_data
-            (source_url, data_type, data_json)
-            VALUES (?, ?, ?)
-        """, (
-            source_url,
-            data_type,
-            json.dumps(item, ensure_ascii=False)
-        ))
+        for item in embedded_json or []:
+            records.append(("EMBEDDED_JSON", item))
 
-    inserted = cursor.rowcount if records else 0
+        for data_type, item in records:
+            cursor.execute("""
+                INSERT OR IGNORE INTO extracted_structured_data
+                (source_url, data_type, data_json)
+                VALUES (?, ?, ?)
+            """, (
+                source_url,
+                data_type,
+                json.dumps(item, ensure_ascii=False)
+            ))
 
-    conn.commit()
-    conn.close()
+            inserted = cursor.rowcount if records else 0
+
+        conn.commit()
+
+    finally:
+        conn.close()
 
     return len(records)
