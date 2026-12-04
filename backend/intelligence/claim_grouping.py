@@ -2,7 +2,7 @@
 import json
 import sqlite3
 import numpy as np
-
+from urllib.parse import urlparse
 import os
 import time
 from dotenv import load_dotenv
@@ -34,7 +34,18 @@ def load_analyzed_posts():
         JOIN post_analyses a ON p.post_id = a.post_id
     """).fetchall()
 
+    source_rows = conn.execute("""
+        SELECT source_name, source_url
+        FROM source_registry
+    """).fetchall()
+
     conn.close()
+
+    source_map = {}
+    for source in source_rows:
+        domain = (urlparse(source["source_url"]).hostname or "").lower()
+        if domain:
+            source_map[domain] = source["source_name"]
 
     results = []
 
@@ -43,13 +54,22 @@ def load_analyzed_posts():
             analysis = json.loads(row["result_json"])
 
             if analysis.get("is_claim") and analysis.get("main_claim"):
+
+                post_url = row["url"] or ""
+                domain = (urlparse(post_url).hostname or "").lower()
+
+                source_name = source_map.get(domain, domain or "Unknown")
+
                 results.append({
                     "post_id": row["post_id"],
-                    "topic": row["topic"],
+                    "topic": analysis.get("detected_topic") or row["topic"],
+                    "entities": analysis.get("entities", []),
                     "text": row["text"],
                     "author": row["author"],
                     "date": row["date"],
                     "url": row["url"],
+                    "source_name": source_name,
+                    "source_url": domain,
                     "likes": row["likes"] or 0,
                     "reposts": row["reposts"] or 0,
                     "replies": row["replies"] or 0,
@@ -59,7 +79,7 @@ def load_analyzed_posts():
                     "risk_level": analysis.get("risk_level")
                 })
 
-        except (json.JSONDecodeError, TypeError):
+        except (json.JSONDecodeError, TypeError, ValueError):
             continue
 
     return results
@@ -83,8 +103,21 @@ def save_claim_groups(groups):
         if len(group) > 1:
             title, summary = generate_group_summary(group)
         else:
-            title = group[0]["main_claim"][:150]
-            summary = group[0]["main_claim"]
+            title = first["main_claim"][:150]
+            summary = first["main_claim"]
+
+        sources = sorted({
+            p.get("source_name") or p.get("source_url") or "Unknown"
+            for p in group
+        })
+
+        source_count = len(sources)
+
+        summary = (
+            f"{summary}\n\n"
+            f"Sources monitored: {source_count}\n"
+            f"Source names: {', '.join(sources)}"
+        )
     
         dates = [p["date"] for p in group if p["date"]]
 
@@ -117,7 +150,12 @@ def save_claim_groups(groups):
             len(group),
             len({p["author"] for p in group if p["author"]}),
             len({p["language"] for p in group if p["language"]}),
-            sum(p["likes"] + p["reposts"] + p["replies"] for p in group),
+            sum(
+                (p.get("likes") or 0)
+                + (p.get("reposts") or 0)
+                + (p.get("replies") or 0)
+                for p in group
+            ),
             highest_risk,
             risk_explanation,
             int(
@@ -176,7 +214,11 @@ def group_claims():
             if j in assigned:
                 continue
 
-            if posts[i]["topic"] != posts[j]["topic"]:
+            if (
+                posts[i]["topic"] != posts[j]["topic"]
+                and not set(posts[i].get("entities", []))
+                .intersection(posts[j].get("entities", []))
+            ):
                 continue
 
             # Require similarity with every existing group member.
@@ -256,6 +298,10 @@ def generate_group_summary(group):
         result = json.loads(response.text)
 
         title = result.get("title")
+
+        if not isinstance(result, dict):
+            raise ValueError("Summary response must be a JSON object")
+
         summary = result.get("summary")
 
         if not isinstance(title, str) or not title.strip():

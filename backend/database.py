@@ -456,3 +456,42 @@ def save_structured_data(source_url, structured_data, embedded_json=None):
         conn.close()
 
     return len(records)
+
+
+def get_source_reliability():
+    conn = get_connection()
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        SELECT
+            source_id,
+            source_name,
+            source_url,
+            last_status,
+            last_error,
+            last_attempt_at,
+            last_collected_at
+        FROM source_registry
+        ORDER BY source_name
+    """)
+
+    sources = [dict(row) for row in cursor.fetchall()]
+    conn.close()
+
+    for source in sources:
+        status = (source.get("last_status") or "").upper()
+
+        if status in ("SUCCESS", "UNCHANGED"):
+            source["reliability"] = "Healthy"
+
+        elif status == "ACCESS_RESTRICTED":
+            source["reliability"] = "Restricted"
+
+        elif status in ("ERROR", "FAILED", "NO_CONTENT"):
+            source["reliability"] = "Needs Attention"
+            
+        else:
+            source["reliability"] = "Not Yet Assessed"
+
+    return sources

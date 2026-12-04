@@ -7,7 +7,6 @@ from backend.collectors.dom_monitor import save_dom_monitor
 from backend.collectors.pagination_scraper import save_infinite_scroll_website, save_paginated_website
 from backend.collectors.source_detector import detect_source_method
 
-
 def collect_with_method(method, url, topic, source):
     if method == "static":
         return save_scraped_website(url, topic)

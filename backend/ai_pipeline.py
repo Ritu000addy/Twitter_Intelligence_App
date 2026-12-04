@@ -1,6 +1,8 @@
 import hashlib
 import time
 
+import json
+
 import logging
 import re
 
@@ -56,6 +58,17 @@ def process_pending_posts(batch_size=10, delay_seconds=5):
         if not cached:
             posts_to_analyze.append(post)
 
+        else:
+            try:
+                cached_result = json.loads(cached)
+                if not isinstance(cached_result, dict) or not all(
+                    field in cached_result
+                    for field in ["detected_topic", "entities"]
+                ):
+                    posts_to_analyze.append(post)
+            except (json.JSONDecodeError, TypeError):
+                posts_to_analyze.append(post)
+
     posts_to_analyze = posts_to_analyze[:batch_size]
 
     if not posts_to_analyze:
@@ -106,6 +119,24 @@ def process_pending_posts(batch_size=10, delay_seconds=5):
 
                 logger.warning(
                     "Gemini quota exhausted. AI paused until %s",
+                    AI_PAUSED_UNTIL
+                )
+
+                failed_count += 1
+                break
+
+            if "503" in error_text or "UNAVAILABLE" in error_text:
+                AI_PAUSED_UNTIL = (
+                    datetime.now() + timedelta(minutes=5)
+                )
+
+                save_ai_setting(
+                    "gemini_paused_until",
+                    AI_PAUSED_UNTIL.isoformat()
+                )
+
+                logger.warning(
+                    "Gemini service unavailable. AI paused until %s",
                     AI_PAUSED_UNTIL
                 )
 

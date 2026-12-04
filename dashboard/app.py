@@ -23,7 +23,7 @@ for key in ["GEMINI_API_KEY"]:
     except Exception:
         pass
 
-from backend.database import DB_NAME, get_posts
+from backend.database import DB_NAME, get_posts, get_source_reliability
 from backend.intelligence.duplicate_detector import detect_group_duplicates
 from backend.intelligence.report_generator import generate_pdf_report
 
@@ -67,7 +67,7 @@ if not st.session_state.get("scheduler_started", False):
 
 st.title("Web Intelligence Dashboard")
 st_autorefresh(interval=60000, key="dashboard_refresh")
-st.caption("Cross-language social media claim monitoring")
+st.caption("Public web intelligence and cross-source claim monitoring")
 
 st.subheader("Website Monitoring")
 
@@ -207,21 +207,29 @@ if sources := get_sources():
 
     failed = sum(
         1 for source in sources
-        if (source.get("last_status") or "").upper() == "FAILED"
+        if (source.get("last_status") or "").upper()
+        in ("FAILED", "ERROR", "NO_CONTENT")
+    )
+
+    restricted = sum(
+        1 for source in sources
+        if (source.get("last_status") or "").upper()
+        == "ACCESS_RESTRICTED"
     )
 
     pending = sum(
         1 for source in sources
         if (source.get("last_status") or "").upper()
-        in ("", "PENDING")
+        in ("", "PENDING", "NONE")
     )
 
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3, c4, c5 = st.columns(5)
 
     c1.metric("Total Sources", total_sources)
-    c2.metric("Successful / Unchanged", successful)
-    c3.metric("Failed", failed)
-    c4.metric("Pending / Not Run", pending)
+    c2.metric("Healthy", successful)
+    c3.metric("Needs Attention", failed)
+    c4.metric("Restricted", restricted)
+    c5.metric("Not Yet Assessed", pending)
 
 st.subheader("Registered Sources")
 
@@ -229,6 +237,15 @@ sources = get_sources()
 
 if sources:
     source_df = pd.DataFrame(sources)
+
+    reliability_data = {
+        source["source_id"]: source["reliability"]
+        for source in get_source_reliability()
+    }
+
+    source_df["reliability"] = source_df["source_id"].map(
+        reliability_data
+    )
 
     st.dataframe(
         source_df[
@@ -240,6 +257,7 @@ if sources:
                 "interval_minutes",
                 "is_active",
                 "last_status",
+                "reliability",
                 "last_error",
                 "last_attempt_at",
                 "last_collected_at"
@@ -380,53 +398,33 @@ st.subheader("Analyze New Posts")
 
 if st.button("Run Claim Analysis"):
     try:
-        new_posts = [
-            post for post in get_posts()
-            if post.get("text") and post["text"].strip()
-        ]
-        from backend.database import get_cached_analysis
-        import hashlib
+        from backend.ai_pipeline import process_pending_posts
 
-        posts_to_analyze = []
-
-        for post in new_posts:
-            text_hash = hashlib.sha256(
-                post["text"].encode("utf-8")
-            ).hexdigest()
-
-            cached = get_cached_analysis(
-                post["post_id"],
-                text_hash
+        with st.spinner("Analyzing pending posts with Gemini..."):
+            result = process_pending_posts(
+                batch_size=10,
+                delay_seconds=5
             )
 
-            if not cached:
-                posts_to_analyze.append(post)
+        if result.get("status") == "QUOTA_PAUSED":
+            st.warning(
+                f"Gemini is temporarily unavailable. "
+                f"Analysis paused until {result.get('retry_at', 'later')}."
+            )
 
-            posts_to_analyze = posts_to_analyze[:10]
+        else:
+            analyzed_count = result.get("analyzed", 0)
+            failed_count = result.get("failed", 0)
 
-        analyzed_count = 0
+            st.success(
+                f"Analysis completed. "
+                f"Successfully analyzed: {analyzed_count} posts. "
+                f"Failed: {failed_count}."
+            )
 
-        if not posts_to_analyze:
-            st.info("All posts already have cached analysis.")
+            if analyzed_count > 0:
+                st.info("Claim grouping has been updated.")
 
-        with st.spinner("Analyzing posts with Gemini..."):
-            for post in posts_to_analyze:
-                time.sleep(5)
-                result = analyze_post(
-                    post["text"],
-                    post["topic"],
-                    post_id=post["post_id"]
-                )
-
-                if "error" not in result:
-                    analyzed_count += 1
-
-        st.success(f"Analysis completed. Successfully analyzed: {analyzed_count} posts.")
-
-        with st.spinner("Grouping related claims..."):
-            group_claims()
-
-        st.success("Claim grouping completed.")
         st.rerun()
 
     except Exception as e:
@@ -448,10 +446,6 @@ groups = pd.read_sql_query("""
 
 conn.close()
 
-if posts.empty:
-    st.warning("No posts available.")
-    st.stop()
-
 analyses = []
 for value in posts["result_json"]:
     try:
@@ -460,8 +454,9 @@ for value in posts["result_json"]:
         analyses.append({})
 
 for field in [
-    "main_claim", "language", "stance",
-    "sentiment", "risk_level", "evidence_quote",
+    "main_claim", "detected_topic", "entities",
+    "language", "stance", "sentiment", 
+    "risk_level", "evidence_quote",
     "human_verification_required"
 ]:
     posts[field] = [a.get(field) for a in analyses]
@@ -645,34 +640,47 @@ st.subheader("All Posts")
 
 st.dataframe(
     posts[[
-        "topic", "author", "language", "main_claim",
-        "stance", "sentiment", "risk_level", "date", "url"
+        "topic", "detected_topic", "entities",
+        "author", "language", "main_claim",
+        "stance", "sentiment", "risk_level", 
+        "date", "url"
     ]],
     use_container_width=True,
     hide_index=True
 )
 
 
-
 st.divider()
 st.subheader("Download PDF Intelligence Report")
 
-report_topic = st.selectbox(
-    "Select report topic",
-    sorted(posts["topic"].dropna().unique().tolist())
+available_topics = sorted(
+    posts["topic"].dropna().unique().tolist()
 )
 
-if st.button("Generate PDF Report"):
-    report_path = generate_pdf_report(report_topic)
+if not available_topics:
+    st.info("No analysed posts available yet. PDF reports will be available after data collection.")
 
-    with open(report_path, "rb") as pdf_file:
-        pdf_data = pdf_file.read()
-
-    filename = report_topic.replace(" ", "_").replace("&", "and") + "_Report.pdf"
-
-    st.download_button(
-        label="Download PDF",
-        data=pdf_data,
-        file_name=filename,
-        mime="application/pdf"
+else:
+    report_topic = st.selectbox(
+        "Select report topic",
+        available_topics
     )
+
+if st.button("Generate PDF Report"):
+    try:
+        report_path = generate_pdf_report(report_topic)
+
+        with open(report_path, "rb") as pdf_file:
+            pdf_data = pdf_file.read()
+
+        filename = report_topic.replace(" ", "_").replace("&", "and") + "_Report.pdf"
+
+        st.download_button(
+            label="Download PDF",
+            data=pdf_data,
+            file_name=filename,
+            mime="application/pdf"
+        )
+
+    except Exception as e:
+        st.error(f"PDF report generation failed: {e}")

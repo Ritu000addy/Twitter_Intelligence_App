@@ -29,7 +29,13 @@ def analyze_post(text, topic=None, post_id=None):
     ) if post_id else None
 
   if cached:
-    return json.loads(cached)
+    cached_result = json.loads(cached)
+    if isinstance(cached_result, dict) and all(
+      field in cached_result
+      for field in ["detected_topic", "entities"]
+    ):
+      return cached_result
+
   prompt = f"""
 You are analysing a public social media post for a research
 and intelligence application.
@@ -53,6 +59,7 @@ Analyse the post and return valid JSON with exactly these fields:
   "stance": "supports, denies, neutral, unclear",
   "sentiment": "positive, negative, neutral, mixed",
   "risk_level": "none, low, medium, high",
+  "detected_topic": "Normalized subject category, or null",
   "entities": ["entity1", "entity2"],
   "evidence_quote": "Exact substring copied from the original post",
   "human_verification_required": true
@@ -60,6 +67,13 @@ Analyse the post and return valid JSON with exactly these fields:
 
 Rules:
 - Identify the main factual claim, not merely the topic.
+- Always identify the post's actual subject in detected_topic,
+  even when the post does not contain a factual claim.
+- Use a concise, normalized topic label (2-5 words).
+- Use the same topic label for posts discussing the same subject.
+- Do not simply copy the supplied TOPIC unless it accurately
+  describes the post's actual subject.
+- If the subject cannot be determined, use null.
 - Distinguish factual allegations from personal experiences,
   opinions, questions, and general topic mentions.
 - A personal experience such as "I filled E20 petrol today"
@@ -107,7 +121,7 @@ Rules:
 
   required = {
         "is_claim", "main_claim", "language", "stance",
-        "sentiment", "risk_level", "entities",
+        "sentiment", "risk_level", "detected_topic", "entities",
         "evidence_quote", "human_verification_required"
     }
 
@@ -131,6 +145,16 @@ Rules:
 
   if not isinstance(result["is_claim"], bool):
       return {"error": "Invalid is_claim value"}
+
+  if not isinstance(result["entities"], list) or not all(
+    isinstance(entity, str) for entity in result["entities"]
+  ):
+      return {"error": "Invalid entities"}
+
+  if result["detected_topic"] is not None and not isinstance(
+        result["detected_topic"], str
+    ):
+      return {"error": "Invalid detected_topic"}
 
   if not isinstance(result["human_verification_required"], bool):
       return {"error": "Invalid human_verification_required value"}
