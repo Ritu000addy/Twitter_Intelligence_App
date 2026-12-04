@@ -40,6 +40,75 @@ st.set_page_config(
     layout="wide"
 )
 
+
+st.markdown("""
+<style>
+    .stApp {
+        background-color: #0b1120;
+        color: #e5e7eb;
+    }
+
+    [data-testid="stSidebar"] {
+        background-color: #111827;
+        border-right: 1px solid #263244;
+    }
+
+    [data-testid="stHeader"] {
+        background-color: rgba(11, 17, 32, 0.95);
+    }
+
+    h1, h2, h3 {
+        color: #f8fafc;
+        font-weight: 650;
+    }
+
+    [data-testid="stMetric"] {
+        background: #151f30;
+        border: 1px solid #26364b;
+        padding: 18px;
+        border-radius: 12px;
+    }
+
+    [data-testid="stMetricLabel"] {
+        color: #9ca3af;
+    }
+
+    [data-testid="stMetricValue"] {
+        color: #60a5fa;
+    }
+
+    div[data-testid="stDataFrame"] {
+        border: 1px solid #26364b;
+        border-radius: 10px;
+        overflow: hidden;
+    }
+
+    .stButton > button {
+        border-radius: 8px;
+        font-weight: 600;
+        border: 1px solid #334155;
+    }
+
+    .stButton > button[kind="primary"] {
+        background: #2563eb;
+        color: white;
+        border: none;
+    }
+
+    div[data-testid="stForm"] {
+        background: #111c2d;
+        border: 1px solid #26364b;
+        padding: 20px;
+        border-radius: 12px;
+    }
+
+    hr {
+        border-color: #263244;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 
@@ -65,9 +134,38 @@ if not st.session_state.get("scheduler_started", False):
     schedule_active_sources()
     st.session_state.scheduler_started = True
 
-st.title("Web Intelligence Dashboard")
+#st.title("Web Intelligence Dashboard")
 st_autorefresh(interval=60000, key="dashboard_refresh")
-st.caption("Public web intelligence and cross-source claim monitoring")
+#st.caption("Public web intelligence and cross-source claim monitoring")
+
+
+header_left, header_right = st.columns([4, 1])
+
+with header_left:
+    st.markdown("""
+    <div style="padding: 8px 0 18px 0;">
+        <div style="font-size:30px; color:#60a5fa;
+                    letter-spacing:2px; font-weight:700;">
+            WEB INTELLIGENCE PLATFORM
+        </div>
+        <div style="font-size:14px; color:#94a3b8;
+                    margin-top:5px;">
+            Public web monitoring · AI-powered claim analysis · Risk intelligence
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+with header_right:
+    st.markdown("""
+    <div style="text-align:right; padding-top:15px;">
+        <span style="background:#123c32; color:#4ade80;
+        padding:7px 12px; border-radius:20px;
+        font-size:12px; font-weight:700;">
+        ● SYSTEM ONLINE
+        </span>
+    </div>
+    """, unsafe_allow_html=True)
+
 
 st.subheader("Website Monitoring")
 
@@ -484,11 +582,25 @@ analysed = int(posts["result_json"].notna().sum())
 claims = int(posts["main_claim"].notna().sum())
 high_risk = int((posts["risk_level"] == "high").sum())
 
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Collected Posts", total)
-c2.metric("Analysed Posts", analysed)
-c3.metric("Extracted Claims", claims)
-c4.metric("High-Risk Posts", high_risk)
+# c1, c2, c3, c4 = st.columns(4)
+# c1.metric("Collected Posts", total)
+# c2.metric("Analysed Posts", analysed)
+# c3.metric("Extracted Claims", claims)
+# c4.metric("High-Risk Posts", high_risk)
+
+kpi1, kpi2, kpi3, kpi4 = st.columns(4)
+
+with kpi1:
+    st.metric("COLLECTED POSTS", total)
+
+with kpi2:
+    st.metric("ANALYSED POSTS", analysed)
+
+with kpi3:
+    st.metric("EXTRACTED CLAIMS", claims)
+
+with kpi4:
+    st.metric("HIGH-RISK POSTS", high_risk)
 
 st.divider()
 
