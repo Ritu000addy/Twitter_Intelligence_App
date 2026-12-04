@@ -63,10 +63,12 @@ st.markdown("""
     }
 
     [data-testid="stMetric"] {
-        background: #151f30;
-        border: 1px solid #26364b;
-        padding: 18px;
-        border-radius: 12px;
+        background: linear-gradient(145deg, #172338, #101a2b);
+        border: 1px solid #2b3d55;
+        padding: 22px 20px;
+        border-radius: 14px;
+        min-height: 115px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
     }
 
     [data-testid="stMetricLabel"] {
@@ -559,16 +561,61 @@ for field in [
 ]:
     posts[field] = [a.get(field) for a in analyses]
 
-st.sidebar.header("Filters")
+st.sidebar.markdown("""
+<div style="padding:10px 0 18px 0;">
+    <div style="font-size:19px; font-weight:750; color:#f1f5f9;">
+        WEB INTELLIGENCE
+    </div>
+    <div style="font-size:11px; letter-spacing:1.5px;
+                color:#64748b; margin-top:4px;">
+        ANALYTICS & MONITORING
+    </div>
+    <hr style="border-color:#26364b; margin-top:16px;">
+    <div style="font-size:15px; font-weight:650; color:#cbd5e1;">
+        FILTERS
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+st.sidebar.markdown("""
+<div style="font-size:11px; color:#64748b; letter-spacing:1px;
+            margin:12px 0 8px 0;">
+    WORKSPACE
+</div>
+""", unsafe_allow_html=True)
+
+st.sidebar.radio(
+    "Navigation",
+    ["Overview", "Sources", "Claim Intelligence", "Risk Analysis", "Reports"],
+    label_visibility="collapsed",
+    key="main_navigation"
+)
+
+st.sidebar.caption("Dashboard · Intelligence Overview")
 
 topics = ["All"] + sorted(posts["topic"].dropna().unique().tolist())
-selected_topic = st.sidebar.selectbox("Topic", topics)
+selected_topic = st.sidebar.selectbox(
+    "INTELLIGENCE TOPIC",
+    topics,
+    help="Filter collected intelligence by detected topic."
+)
 
 if selected_topic != "All":
     posts = posts[posts["topic"] == selected_topic]
     groups = groups[groups["topic"] == selected_topic]
 
-search = st.sidebar.text_input("Search posts or claims")
+search = st.sidebar.text_input(
+    "SEARCH INTELLIGENCE",
+    placeholder="Enter keywords...",
+    help="Search collected posts and extracted claims."
+)
+
+st.sidebar.markdown("""
+<hr style="border-color:#26364b; margin:22px 0 12px 0;">
+<div style="font-size:11px; color:#64748b; letter-spacing:1px;">
+    WEB INTELLIGENCE PLATFORM
+</div>
+""", unsafe_allow_html=True)
 
 if search:
     mask = (
@@ -604,7 +651,12 @@ with kpi4:
 
 st.divider()
 
-st.subheader("Intelligence Overview")
+st.markdown("""
+<div style="font-size:21px; font-weight:700; color:#f1f5f9;
+            margin:10px 0 16px 0;">
+    Intelligence Overview
+</div>
+""", unsafe_allow_html=True)
 
 left, right = st.columns(2)
 
@@ -618,8 +670,19 @@ with left:
     if not stance_data.empty:
         fig = px.pie(
             stance_data, names="Stance", values="Posts",
-            title="Post Stance Distribution"
+            title="Post Stance Distribution", hole=0.48
         )
+
+        fig.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(color="#cbd5e1"),
+            title_font=dict(size=17, color="#f1f5f9"),
+            margin=dict(l=20, r=20, t=55, b=20),
+            legend_title_text="Stance"
+        )
+
         st.plotly_chart(fig, use_container_width=True)
 
 with right:
@@ -632,13 +695,35 @@ with right:
     if not risk_data.empty:
         fig = px.bar(
             risk_data, x="Risk", y="Posts",
-            title="Risk Level Distribution"
+            title="Risk Level Distribution", text="Posts"
         )
+
+        fig.update_layout(
+            template="plotly_dark",
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(color="#cbd5e1"),
+            title_font=dict(size=17, color="#f1f5f9"),
+            margin=dict(l=20, r=20, t=55, b=20),
+            xaxis_title="Risk Level",
+            yaxis_title="Number of Posts"
+        )
+
+        fig.update_traces(
+            textposition="outside",
+            marker_line_width=0
+        )
+
         st.plotly_chart(fig, use_container_width=True)
 
 st.divider()
 
-st.subheader("Top Claim Groups")
+st.markdown("""
+<div style="font-size:21px; font-weight:700; color:#f1f5f9;
+            margin:10px 0 16px 0;">
+    Top Claim Groups
+</div>
+""", unsafe_allow_html=True)
 
 if groups.empty:
     st.info("No multi-post claim groups available.")
@@ -650,16 +735,26 @@ else:
             "total_engagement", "risk_level"
         ]],
         use_container_width=True,
-        hide_index=True
+        hide_index=True,
+        height=320
     )
 
 st.divider()
 
-st.subheader("Claim Group Details")
+st.markdown("""
+<div style="font-size:21px; font-weight:700; color:#f1f5f9;
+            margin:10px 0 16px 0;">
+    Claim Group Details
+</div>
+""", unsafe_allow_html=True)
 
 if not groups.empty:
     group_options = groups["group_id"].tolist()
-    selected_group = st.selectbox("Select claim group", group_options)
+    selected_group = st.selectbox(
+        "Choose an intelligence cluster",
+        group_options,
+        help="Select a claim cluster to inspect related posts and evidence."
+    )
 
     conn = sqlite3.connect(DB_NAME)
     group_posts = pd.read_sql_query("""
@@ -733,7 +828,12 @@ if not groups.empty:
 
 st.divider()
 
-st.subheader("High-Risk Posts")
+st.markdown("""
+<div style="font-size:21px; font-weight:700; color:#f1f5f9;
+            margin:10px 0 16px 0;">
+    High-Risk Posts
+</div>
+""", unsafe_allow_html=True)
 
 high_risk_posts = posts[posts["risk_level"].isin(["high", "medium"])]
 
@@ -748,7 +848,12 @@ st.dataframe(
 
 st.divider()
 
-st.subheader("All Posts")
+st.markdown("""
+<div style="font-size:21px; font-weight:700; color:#f1f5f9;
+            margin:10px 0 16px 0;">
+    All Posts
+</div>
+""", unsafe_allow_html=True)
 
 st.dataframe(
     posts[[
