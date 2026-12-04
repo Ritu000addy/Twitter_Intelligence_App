@@ -169,13 +169,22 @@ with header_right:
     """, unsafe_allow_html=True)
 
 
-st.subheader("Website Monitoring")
+st.markdown("""
+<div style="font-size:21px; font-weight:700; color:#f1f5f9;
+            margin:10px 0 16px 0;">
+    Website Monitoring
+</div>
+""", unsafe_allow_html=True)
 
-if st.button("Run All Active Sources Now"):
+if st.button(
+    "▶ Run All Active Sources",
+    type="primary",
+    use_container_width=True
+):
     with st.spinner("Collecting data from registered sources..."):
         results = run_active_sources()
 
-    st.write("Collection results:")
+    st.markdown("**Collection Results**")
     st.json(results)
 
     for source_result in results:
@@ -584,7 +593,7 @@ st.sidebar.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-st.sidebar.radio(
+active_page = st.sidebar.radio(
     "Navigation",
     ["Overview", "Sources", "Claim Intelligence", "Risk Analysis", "Reports"],
     label_visibility="collapsed",
