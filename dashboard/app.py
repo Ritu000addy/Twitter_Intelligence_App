@@ -48,14 +48,47 @@ st.markdown("""
         color: #e5e7eb;
     }
 
-    [data-testid="stSidebar"] {
-        background-color: #111827;
-        border-right: 1px solid #263244;
+    [data-testid="stHeader"] {
+        background: #0b1120;
     }
 
-    [data-testid="stHeader"] {
-        background-color: rgba(11, 17, 32, 0.95);
+    [data-testid="stSidebar"] {
+        background: #101a2b;
+        border-right: 1px solid #26364b;
     }
+
+    [data-testid="stSidebar"] > div:first-child {
+        padding: 24px 16px;
+    }
+
+    [data-testid="stSidebar"] [role="radiogroup"] {
+        gap: 8px;
+    }
+
+    [data-testid="stSidebar"] [role="radiogroup"] label {
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 9px;
+        padding: 10px 12px;
+        color: #94a3b8;
+        transition: 0.2s ease;
+    }
+
+    [data-testid="stSidebar"] [role="radiogroup"] label:hover {
+        background: #1b2a40;
+        color: #f8fafc;
+    }
+
+    [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {
+        background: #1e3a5f;
+        border-color: #2563eb;
+        color: #ffffff;
+    }
+
+    [data-testid="stSidebar"] [role="radiogroup"] label > div:first-child {
+        display: none;
+    }
+
 
     h1, h2, h3 {
         color: #f8fafc;
@@ -63,38 +96,49 @@ st.markdown("""
     }
 
     [data-testid="stMetric"] {
-        background: linear-gradient(145deg, #172338, #101a2b);
-        border: 1px solid #2b3d55;
-        padding: 22px 20px;
-        border-radius: 14px;
-        min-height: 115px;
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+        background: linear-gradient(145deg, #17263d, #111c2d);
+        border: 1px solid #2b405d;
+        border-radius: 12px;
+        padding: 20px;
+        min-height: 120px;
     }
 
     [data-testid="stMetricLabel"] {
-        color: #9ca3af;
+        color: #94a3b8;
+        font-size: 12px;
+        font-weight: 650;
     }
 
     [data-testid="stMetricValue"] {
         color: #60a5fa;
-    }
-
-    div[data-testid="stDataFrame"] {
-        border: 1px solid #26364b;
-        border-radius: 10px;
-        overflow: hidden;
+        font-size: 30px;
+        font-weight: 750;
     }
 
     .stButton > button {
         border-radius: 8px;
-        font-weight: 600;
+        min-height: 40px;
+        font-weight: 650;
         border: 1px solid #334155;
+        background: #172338;
+        color: #e2e8f0;
     }
 
     .stButton > button[kind="primary"] {
         background: #2563eb;
         color: white;
         border: none;
+    }
+
+    .stButton > button:hover {
+        border-color: #60a5fa;
+        color: white;
+    }
+
+    div[data-testid="stDataFrame"] {
+        border: 1px solid #26364b;
+        border-radius: 10px;
+        overflow: hidden;
     }
 
     div[data-testid="stForm"] {
@@ -104,9 +148,22 @@ st.markdown("""
         border-radius: 12px;
     }
 
-    hr {
-        border-color: #263244;
+    div[data-testid="stExpander"] {
+        background: #111c2d;
+        border: 1px solid #26364b;
+        border-radius: 10px;
     }
+
+    hr {
+        border-color: #26364b;
+    }
+
+    .block-container {
+        padding-top: 2rem;
+        padding-bottom: 2rem;
+        max-width: 1600px;
+    }
+    
 </style>
 """, unsafe_allow_html=True)
 
@@ -377,7 +434,6 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-sources = get_sources()
 
 if sources:
     source_df = pd.DataFrame(sources)
@@ -437,8 +493,18 @@ if sources:
     }),
         use_container_width=True,
         hide_index=True,
-        height=350
+        height=400
     )
+
+    total_sources = len(sources)
+    active_count = sum(1 for s in sources if s["is_active"])
+    inactive_count = total_sources - active_count
+
+    source_kpi1, source_kpi2, source_kpi3 = st.columns(3)
+
+    source_kpi1.metric("TOTAL SOURCES", total_sources)
+    source_kpi2.metric("ACTIVE SOURCES", active_count)
+    source_kpi3.metric("INACTIVE SOURCES", inactive_count)
 
     active_sources = [
         s for s in sources if s["is_active"]
@@ -452,7 +518,11 @@ if sources:
             key="run_source_select"
         )
 
-        if st.button("Run Now", type="primary"):
+        if st.button(
+            "▶ Run Selected Source",
+            type="primary",
+            use_container_width=True
+        ):
             with st.spinner("Collecting data..."):
                 result = run_source_by_id(
                     selected_source["source_id"]
@@ -472,12 +542,23 @@ if sources:
                 st.write(result.get("error", "An unknown collection error occurred."))
 
 
-            st.write("Source:", result.get("source_name", "Unknown"))
-            st.write("Status:", result.get("status"))
-            st.write("Result:")
-            
+            st.markdown("### Collection Result")
+
+            result_status = str(result.get("status", "UNKNOWN")).upper()
+
+            if result_status == "SUCCESS":
+                st.success(f"Source: {result.get('source_name', 'Unknown')} · Status: SUCCESS")
+            elif result_status == "UNCHANGED":
+                st.info(f"Source: {result.get('source_name', 'Unknown')} · Status: UNCHANGED")
+            elif result_status == "ACCESS_RESTRICTED":
+                st.warning(f"Source: {result.get('source_name', 'Unknown')} · Status: ACCESS RESTRICTED")
+            else:
+                st.error(f"Source: {result.get('source_name', 'Unknown')} · Status: {result_status}")
+
             collection_result = result.get("result", {}) or {}
-            st.json(collection_result)
+
+            with st.expander("View Technical Collection Details"):
+                st.json(collection_result)
 
             documents = collection_result.get("documents", {})
 
@@ -513,7 +594,12 @@ if sources:
     else:
         st.info("No active sources available.")
 
-    st.markdown("**Manage a Source**")
+    st.markdown("""
+<div style="font-size:20px; font-weight:700; color:#f1f5f9;
+            margin:24px 0 14px 0;">
+    Manage a Source
+</div>
+""", unsafe_allow_html=True)
 
     source_options = {
         f"{s["source_id"]} - {s["source_name"]}": s 
@@ -521,17 +607,25 @@ if sources:
     }
 
     selected_label = st.selectbox(
-        "Select source",
+        "SELECT SOURCE TO MANAGE",
         list(source_options.keys())
     )
 
     selected_source = source_options[selected_label]
 
+    st.caption(
+        f'Method: {selected_source.get("collection_method", "Unknown")} '
+        f'· Status: {"ACTIVE" if selected_source["is_active"] else "INACTIVE"}'
+    )
+
     col1, col2 = st.columns(2)
 
     with col1:
         if selected_source["is_active"]:
-            if st.button("Deactivate Source"):
+            if st.button(
+                "Deactivate Source",
+                use_container_width=True
+            ):
                 set_source_status(
                     selected_source["source_id"],
                     False
@@ -541,7 +635,11 @@ if sources:
                 st.rerun()
 
         else:
-            if st.button("Activate Source"):
+            if st.button(
+                "Activate Source",
+                type="primary",
+                use_container_width=True
+            ):
                 set_source_status(
                     selected_source["source_id"],
                     True
@@ -557,7 +655,8 @@ if sources:
 
         if st.button(
             "Delete Source",
-            disabled=not confirm_delete
+            disabled=not confirm_delete,
+            use_container_width=True
         ):
             delete_source(selected_source["source_id"])
             schedule_active_sources()
@@ -566,6 +665,7 @@ if sources:
 
 else:
     st.info("No sources registered yet.")
+
 
 st.subheader("Analyze New Posts")
 
@@ -619,6 +719,8 @@ groups = pd.read_sql_query("""
 
 conn.close()
 
+sources = get_sources()
+ 
 analyses = []
 for value in posts["result_json"]:
     try:
@@ -651,18 +753,12 @@ st.sidebar.markdown("""
 """, unsafe_allow_html=True)
 
 st.sidebar.markdown("""
-<div style="font-size:11px; color:#64748b; letter-spacing:1px;
-            margin:12px 0 8px 0;">
-    WORKSPACE
+<hr style="border-color:#26364b; margin:16px 0;">
+<div style="font-size:15px; font-weight:650; color:#cbd5e1;">
+    INTELLIGENCE FILTERS
 </div>
 """, unsafe_allow_html=True)
 
-active_page = st.sidebar.radio(
-    "Navigation",
-    ["Overview", "Sources", "Claim Intelligence", "Risk Analysis", "Reports"],
-    label_visibility="collapsed",
-    key="main_navigation"
-)
 
 st.sidebar.caption("Dashboard · Intelligence Overview")
 
@@ -697,16 +793,12 @@ if search:
     )
     posts = posts[mask]
 
+
 total = len(posts)
 analysed = int(posts["result_json"].notna().sum())
 claims = int(posts["main_claim"].notna().sum())
 high_risk = int((posts["risk_level"] == "high").sum())
 
-# c1, c2, c3, c4 = st.columns(4)
-# c1.metric("Collected Posts", total)
-# c2.metric("Analysed Posts", analysed)
-# c3.metric("Extracted Claims", claims)
-# c4.metric("High-Risk Posts", high_risk)
 
 kpi1, kpi2, kpi3, kpi4 = st.columns(4)
 
@@ -790,6 +882,7 @@ with right:
         st.plotly_chart(fig, use_container_width=True)
 
 st.divider()
+
 
 st.markdown("""
 <div style="font-size:21px; font-weight:700; color:#f1f5f9;
@@ -901,6 +994,8 @@ if not groups.empty:
 
 st.divider()
 
+
+
 st.markdown("""
 <div style="font-size:21px; font-weight:700; color:#f1f5f9;
             margin:10px 0 16px 0;">
@@ -921,6 +1016,8 @@ st.dataframe(
 
 st.divider()
 
+
+
 st.markdown("""
 <div style="font-size:21px; font-weight:700; color:#f1f5f9;
             margin:10px 0 16px 0;">
@@ -939,8 +1036,10 @@ st.dataframe(
     hide_index=True
 )
 
-
 st.divider()
+
+
+
 st.subheader("Download PDF Intelligence Report")
 
 available_topics = sorted(
