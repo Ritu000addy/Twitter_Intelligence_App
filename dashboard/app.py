@@ -23,7 +23,7 @@ for key in ["GEMINI_API_KEY"]:
     except Exception:
         pass
 
-from backend.database import DB_NAME, get_posts, get_source_reliability
+from backend.database import DB_NAME, get_posts, get_source_reliability, initialize_database
 from backend.intelligence.duplicate_detector import detect_group_duplicates
 from backend.intelligence.report_generator import generate_pdf_report
 
