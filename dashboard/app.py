@@ -33,6 +33,7 @@ from backend.collectors.scheduler import schedule_active_sources, schedule_sourc
 from backend.collectors.source_registry import run_active_sources, add_source, get_sources, set_source_status, delete_source, run_source_by_id
 from backend.collectors.source_detector import detect_source_method
 
+initialize_database()
 
 st.set_page_config(
     page_title="Web Intelligence Dashboard",
