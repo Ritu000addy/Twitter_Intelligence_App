@@ -184,32 +184,62 @@ if st.button(
     with st.spinner("Collecting data from registered sources..."):
         results = run_active_sources()
 
-    st.markdown("**Collection Results**")
-    st.json(results)
+    st.markdown("""
+    <div style="font-size:18px; font-weight:700; color:#f1f5f9;
+                margin:16px 0 12px 0;">
+        Collection Summary
+    </div>
+    """, unsafe_allow_html=True)
+
+    success_count = sum(
+        1 for item in results
+        if str(item.get("status", "")).upper() in ["SUCCESS", "UNCHANGED"]
+    )
+
+    failed_count = len(results) - success_count
+
+    r1, r2, r3 = st.columns(3)
+
+    r1.metric("Sources Processed", len(results))
+    r2.metric("Successful", success_count)
+    r3.metric("Needs Attention", failed_count)
+    with st.expander("View Technical Collection Details"):
+        st.json(results)
 
     for source_result in results:
         collection_result = source_result.get("result", {}) or {}
         documents = collection_result.get("documents", {})
 
         if documents:
-            st.markdown("**Document Extraction Summary**")
+            st.markdown("""
+            <div style="font-size:16px; font-weight:650; color:#60a5fa;
+                        margin:16px 0 10px 0;">
+                Document Extraction Summary
+            </div>
+            """, unsafe_allow_html=True)
             st.write("Source:", source_result.get("source_name", "Unknown"))
 
             d1, d2, d3 = st.columns(3)
 
-            d1.metric("Documents Discovered", documents.get("documents_discovered", 0))
-            d2.metric("Documents Processed", documents.get("documents_processed", 0))
-            d3.metric("Documents Remaining", documents.get("documents_remaining", 0))
+            d1.metric("DISCOVERED", documents.get("documents_discovered", 0))
+            d2.metric("PROCESSED", documents.get("documents_processed", 0))
+            d3.metric("REMAINING", documents.get("documents_remaining", 0))
 
             if documents.get("results"):
-                st.dataframe(
-                    pd.DataFrame(documents["results"]),
-                    use_container_width=True,
-                    hide_index=True
-                )
+                with st.expander("View Individual Document Results"):
+                    st.dataframe(
+                        pd.DataFrame(documents["results"]),
+                        use_container_width=True,
+                        hide_index=True
+                    )
 
 
-st.subheader("Register a New Source")
+st.markdown("""
+<div style="font-size:20px; font-weight:700; color:#f1f5f9;
+            margin:22px 0 14px 0;">
+    Register a New Source
+</div>
+""", unsafe_allow_html=True)
 
 with st.form("register_source_form"):
     source_name = st.text_input("Source Name")
@@ -340,24 +370,45 @@ if sources := get_sources():
     c4.metric("Restricted", restricted)
     c5.metric("Not Yet Assessed", pending)
 
-st.subheader("Registered Sources")
+st.markdown("""
+<div style="font-size:20px; font-weight:700; color:#f1f5f9;
+            margin:22px 0 14px 0;">
+    Registered Sources
+</div>
+""", unsafe_allow_html=True)
 
 sources = get_sources()
 
 if sources:
     source_df = pd.DataFrame(sources)
 
+    source_display_df = source_df.copy()
+
+    if not source_display_df.empty:
+        source_display_df["last_status"] = (
+            source_display_df["last_status"]
+            .fillna("PENDING")
+            .astype(str)
+            .str.upper()
+            .replace({
+                "SUCCESS": "🟢 SUCCESS",
+                "UNCHANGED": "🔵 UNCHANGED",
+                "NO_CONTENT": "🟡 NO CONTENT",
+                "ERROR": "🔴 ERROR"
+            })
+        )
+
     reliability_data = {
         source["source_id"]: source["reliability"]
         for source in get_source_reliability()
     }
 
-    source_df["reliability"] = source_df["source_id"].map(
+    source_display_df["reliability"] = source_display_df["source_id"].map(
         reliability_data
     )
 
     st.dataframe(
-        source_df[
+        source_display_df[
             [
                 "source_id",
                 "source_name",
@@ -371,9 +422,22 @@ if sources:
                 "last_attempt_at",
                 "last_collected_at"
             ]
-        ],
+        ].rename(columns={
+        "source_id": "ID",
+        "source_name": "SOURCE",
+        "source_url": "URL",
+        "collection_method": "METHOD",
+        "interval_minutes": "INTERVAL (MIN)",
+        "is_active": "ACTIVE",
+        "last_status": "STATUS",
+        "reliability": "RELIABILITY",
+        "last_error": "LAST ERROR",
+        "last_attempt_at": "LAST ATTEMPT",
+        "last_collected_at": "LAST COLLECTED"
+    }),
         use_container_width=True,
-        hide_index=True
+        hide_index=True,
+        height=350
     )
 
     active_sources = [
