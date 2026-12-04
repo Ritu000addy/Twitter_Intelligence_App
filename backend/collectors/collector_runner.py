@@ -94,7 +94,7 @@ def run_source(source):
                 })
                 continue
 
-            status = str(result.get("status", "")).upper()
+            status = str(result.get("status") or "ERROR").upper()
 
             if status in ("SUCCESS", "UNCHANGED"):
                 result["collector_used"] = method

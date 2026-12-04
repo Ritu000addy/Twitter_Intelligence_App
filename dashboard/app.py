@@ -78,6 +78,26 @@ if st.button("Run All Active Sources Now"):
     st.write("Collection results:")
     st.json(results)
 
+    for source_result in results:
+        collection_result = source_result.get("result", {}) or {}
+        documents = collection_result.get("documents", {})
+
+        if documents:
+            st.markdown("**Document Extraction Summary**")
+            st.write("Source:", source_result.get("source_name", "Unknown"))
+
+            d1, d2, d3 = st.columns(3)
+
+            d1.metric("Documents Discovered", documents.get("documents_discovered", 0))
+            d2.metric("Documents Processed", documents.get("documents_processed", 0))
+            d3.metric("Documents Remaining", documents.get("documents_remaining", 0))
+
+            if documents.get("results"):
+                st.dataframe(
+                    pd.DataFrame(documents["results"]),
+                    use_container_width=True,
+                    hide_index=True
+                )
 
 
 st.subheader("Register a New Source")
@@ -264,7 +284,40 @@ if sources:
             st.write("Source:", result.get("source_name", "Unknown"))
             st.write("Status:", result.get("status"))
             st.write("Result:")
-            st.json(result.get("result", {}))
+            
+            collection_result = result.get("result", {}) or {}
+            st.json(collection_result)
+
+            documents = collection_result.get("documents", {})
+
+            if documents:
+                st.markdown("**Document Extraction Summary**")
+
+                d1, d2, d3 = st.columns(3)
+
+                d1.metric(
+                    "Documents Discovered",
+                    documents.get("documents_discovered", 0)
+                )
+
+                d2.metric(
+                    "Documents Processed",
+                    documents.get("documents_processed", 0)
+                )
+
+                d3.metric(
+                    "Documents Remaining",
+                    documents.get("documents_remaining", 0)
+                )
+
+                document_results = documents.get("results", [])
+
+                if document_results:
+                    st.dataframe(
+                        pd.DataFrame(document_results),
+                        use_container_width=True,
+                        hide_index=True
+                    )
                 
     else:
         st.info("No active sources available.")

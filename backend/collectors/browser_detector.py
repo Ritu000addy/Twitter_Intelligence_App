@@ -11,9 +11,16 @@ def inspect_browser_behavior(url):
         "access_restricted": False,
         "http_status": None,
         "api_responses": [],
+        "network_responses": [],
+        "api_endpoints": [],
+        "network_signals": [],
         "pagination_signals": [],
         "scroll_signals": [],
-        "access_signals": []
+        "access_signals": [],
+        "embedded_content": False,
+        "embedded_types": [],
+        "embedded_urls": [],
+        "embedded_signals": []
     }
 
     try:
@@ -23,18 +30,63 @@ def inspect_browser_behavior(url):
             try:
                 page = browser.new_page()
 
-                page.on(
-                    "response",
-                    lambda response: result["api_responses"].append({
-                        "url": response.url,
-                        "status": response.status
-                    })
-                    if (
-                        "json" in response.headers.get("content-type", "").lower()
-                        and len(result["api_responses"]) <20
-                    )
-                    else None
-                )
+                def capture_response(response):
+                    try:
+                        content_type = response.headers.get(
+                            "content-type", ""
+                        ).lower()
+
+                        request = response.request
+                        resource_type = request.resource_type
+                        response_url = response.url
+
+                        is_api = (
+                            resource_type in ("xhr", "fetch")
+                            or "/api" in response_url.lower()
+                            or "graphql" in response_url.lower()
+                            or any(
+                                item in content_type
+                                for item in ("json", "xml")
+                            )
+                        )
+
+                        if not is_api:
+                            return
+
+                        if len(result["network_responses"]) >= 50:
+                            return
+
+                        network_data = {
+                            "url": response_url,
+                            "status": response.status,
+                            "method": request.method,
+                            "resource_type": resource_type,
+                            "content_type": content_type
+                        }
+
+                        result["network_responses"].append(network_data)
+
+                        if (
+                            "/api/" in response_url.lower()
+                            or "graphql" in response_url.lower()
+                        ):
+                            if response_url not in result["api_endpoints"]:
+                                result["api_endpoints"].append(response_url)
+
+                        if "json" in content_type:
+                            result["api_responses"].append({
+                                "url": response_url,
+                                "status": response.status
+                            })
+
+                        result["network_signals"].append(
+                            f"{resource_type.upper()} response: {response.status}"     
+                        )
+
+                    except Exception:
+                        pass
+
+                page.on("response", capture_response)
 
                 response = page.goto(
                     url,
@@ -161,6 +213,53 @@ def inspect_browser_behavior(url):
 
                 if len(scripts) > 0 and len(body_text.strip()) < 200:
                     result["has_dynamic_content"] = True
+
+                # Embedded-content detection
+                embedded_selectors = {
+                    "iframe": "iframe",
+                    "video": "video",
+                    "audio": "audio",
+                    "object": "object",
+                    "embed": "embed"
+                }
+
+                for content_type, selector in embedded_selectors.items():
+                    elements = page.locator(selector).all()
+
+                    if elements:
+                        result["embedded_content"] = True
+                        result["embedded_types"].append(content_type)
+                        result["embedded_signals"].append(
+                            f"{len(elements)} {content_type} element(s) detected"
+                        )
+
+                    for element in elements:
+                        source = (
+                            element.get_attribute("src")
+                            or element.get_attribute("data")
+                        )
+
+                        if source:
+                            absolute_url = page.evaluate(
+                                "(url) => new URL(url, document.baseURI).href",
+                                source
+                            )
+
+                            if absolute_url not in result["embedded_urls"]:
+                                result["embedded_urls"].append(absolute_url)
+
+                # Detect embedded frames
+                for frame in page.frames:
+                    if frame == page.main_frame:
+                        continue
+
+                    result["embedded_content"] = True
+
+                    if "iframe" not in result["embedded_types"]:
+                        result["embedded_types"].append("iframe")
+
+                    if frame.url and frame.url not in result["embedded_urls"]:
+                        result["embedded_urls"].append(frame.url)
 
             finally:
                 browser.close()

@@ -401,3 +401,53 @@ def save_extracted_tables(source_url, tables):
     conn.close()
 
     return len(tables)
+
+
+def initialize_structured_data_table():
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS extracted_structured_data (
+            data_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_url TEXT NOT NULL,
+            data_type TEXT NOT NULL,
+            data_json TEXT NOT NULL,
+            extracted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(source_url, data_type, data_json)
+        )
+    """)
+
+    conn.commit()
+    conn.close()
+
+
+def save_structured_data(source_url, structured_data, embedded_json=None):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    records = []
+
+    for item in structured_data or []:
+        records.append(("JSON-LD", item))
+
+    for item in embedded_json or []:
+        records.append(("EMBEDDED_JSON", item))
+
+    for data_type, item in records:
+        cursor.execute("""
+            INSERT OR IGNORE INTO extracted_structured_data
+            (source_url, data_type, data_json)
+            VALUES (?, ?, ?)
+        """, (
+            source_url,
+            data_type,
+            json.dumps(item, ensure_ascii=False)
+        ))
+
+    inserted = cursor.rowcount if records else 0
+
+    conn.commit()
+    conn.close()
+
+    return len(records)

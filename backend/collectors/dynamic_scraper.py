@@ -1,11 +1,11 @@
 import time
-
+import json
 from playwright.sync_api import sync_playwright
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlparse
 import hashlib
 
-from backend.database import save_post, save_extracted_tables, initialize_extracted_tables
+from backend.database import save_post, save_extracted_tables, initialize_extracted_tables, initialize_structured_data_table, save_structured_data
 from backend.collectors.change_detector import detect_content_change
 from backend.collectors.file_extractor import bulk_extract_documents
 
@@ -38,6 +38,35 @@ def scrape_dynamic_website(url):
         page.wait_for_timeout(3000)
 
         title = page.title()
+
+        # Extract dynamically rendered JSON-LD
+        structured_data = []
+
+        for script in page.locator(
+            'script[type="application/ld+json"]'
+        ).all():
+            raw_json = script.text_content()
+
+            if raw_json:
+                try:
+                    structured_data.append(json.loads(raw_json))
+                except (json.JSONDecodeError, TypeError):
+                    continue
+
+        # Extract dynamically rendered embedded JSON
+        embedded_json = []
+
+        for script in page.locator(
+            'script[type="application/json"]'
+        ).all():
+            raw_json = script.text_content()
+
+            if raw_json:
+                try:
+                    embedded_json.append(json.loads(raw_json))
+                except (json.JSONDecodeError, TypeError):
+                    continue
+
         text = page.locator("body").inner_text()
         text = " ".join(text.split())
 
@@ -108,6 +137,8 @@ def scrape_dynamic_website(url):
         "links": list(set(links)),
         "documents": list(set(documents)),
         "tables": tables,
+        "structured_data": structured_data,
+        "embedded_json": embedded_json,
         "content_hash": content_hash,
         "collected_at": datetime.now(timezone.utc).isoformat(),
         "has_password_field": has_password_field,
@@ -121,6 +152,14 @@ def save_dynamic_website(url, topic):
 
     initialize_extracted_tables()
     save_extracted_tables(url, result.get("tables", []))
+
+    initialize_structured_data_table()
+
+    save_structured_data(
+        url,
+        result.get("structured_data", []),
+        result.get("embedded_json", [])
+    )
 
     text = result.get("text", "").strip()
     title = result.get("title", "").strip()

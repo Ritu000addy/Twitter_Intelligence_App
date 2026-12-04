@@ -5,7 +5,7 @@ from urllib.parse import urljoin, urlparse
 from datetime import datetime, timezone
 import hashlib
 
-from backend.database import save_post, save_extracted_tables, initialize_extracted_tables
+from backend.database import save_post, save_extracted_tables, initialize_extracted_tables, initialize_structured_data_table, save_structured_data
 
 from backend.collectors.change_detector import detect_content_change
 from backend.collectors.http_utils import fetch_with_retry
@@ -59,6 +59,62 @@ def scrape_website(url):
     )
 
     soup = BeautifulSoup(response.text, "html.parser")
+
+    # Extract JSON-LD structured data
+    structured_data = []
+
+    for script in soup.find_all(
+        "script",
+        attrs={"type": "application/ld+json"}
+    ):
+
+        raw_json = script.string or script.get_text()
+
+        if raw_json:
+            try:
+                import json
+                structured_data.append(json.loads(raw_json))
+            except (json.JSONDecodeError, TypeError):
+                continue
+
+    # Extract type information from nested JSON-LD graphs
+    structured_types = []
+
+    for item in structured_data:
+        if not isinstance(item, dict):
+            continue
+
+        item_type = item.get("@type")
+
+        if item_type:
+            structured_types.append(item_type)
+
+        graph = item.get("@graph", [])
+
+        if isinstance(graph, list):
+            for node in graph:
+                if isinstance(node, dict) and node.get("@type"):
+                    structured_types.append(node["@type"])
+
+    # Extract embedded JSON from script tags
+    embedded_json = []
+
+    for script in soup.find_all("script"):
+        script_type = script.get("type", "").lower()
+
+        if script_type == "application/json":
+            raw_json = script.string or script.get_text()
+
+            if raw_json:
+                try:
+                    import json
+                    parsed_json = json.loads(raw_json)
+
+                    if parsed_json not in embedded_json:
+                        embedded_json.append(parsed_json)
+
+                except (json.JSONDecodeError, TypeError):
+                    continue
 
     # Extract HTML tables
     tables = []
@@ -145,6 +201,9 @@ def scrape_website(url):
         "links": list(set(links)),
         "documents": list(set(documents)),
         "tables": tables,
+        "structured_data": structured_data,
+        "embedded_json": embedded_json,
+        "structured_types": structured_types,
         "access_indicators": access_indicators,
         "content_hash": content_hash,
         "collected_at": datetime.now(timezone.utc).isoformat()
@@ -156,6 +215,14 @@ def save_scraped_website(url, topic):
 
     initialize_extracted_tables()
     save_extracted_tables(url, result.get("tables", []))
+
+    initialize_structured_data_table()
+
+    save_structured_data(
+        url,
+        result.get("structured_data", []),
+        result.get("embedded_json", [])
+    )
 
     text = result.get("text", "").strip()
     title = result.get("title", "").strip()
